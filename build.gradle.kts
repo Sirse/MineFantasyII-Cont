@@ -64,6 +64,10 @@ tasks.injectTags.configure {
   outputClassName.set("${project.group}.Tags")
 }
 
+tasks.named<Jar>("sourcesJar") {
+  from(tasks.injectTags) { include("**/Tags.java") }
+}
+
 val projVersion = project.version.toString()
 tasks.processResources.configure {
   inputs.property("version", projVersion)

@@ -38,6 +38,7 @@ import minefantasy.mf2.material.BaseMaterialMF;
 import minefantasy.mf2.material.MetalMaterial;
 import minefantasy.mf2.mechanics.worldGen.WorldGenBiological;
 import minefantasy.mf2.mechanics.worldGen.WorldGenMFBase;
+import minefantasy.mf2.minefantasy2.Tags;
 import minefantasy.mf2.network.CommonProxyMF;
 import minefantasy.mf2.network.packet.PacketHandlerMF;
 import minefantasy.mf2.recipe.BasicRecipesMF;
@@ -63,7 +64,7 @@ public class MineFantasyII {
 
     public static final String MODID = "minefantasy2";
     public static final String NAME = "MineFantasyII";
-    public static final String VERSION = "@VERSION@";
+    public static final String VERSION = Tags.VERSION;
     public static final WorldGenMFBase worldGenManager = new WorldGenMFBase();
 
     @SidedProxy(
