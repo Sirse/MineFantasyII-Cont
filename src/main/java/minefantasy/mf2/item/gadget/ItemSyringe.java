@@ -28,6 +28,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.item.list.ToolListMF;
 
@@ -72,9 +73,7 @@ public class ItemSyringe extends ItemPotion {
             if (item.stackSize <= 0) {
                 user.setCurrentItemOrArmor(0, new ItemStack(ToolListMF.syringe_empty));
             } else {
-                if (!((EntityPlayer) user).inventory.addItemStackToInventory(new ItemStack(ToolListMF.syringe_empty))) {
-                    user.entityDropItem(new ItemStack(ToolListMF.syringe_empty), 0F);
-                }
+                Drops.giveOrDrop(((EntityPlayer) user), new ItemStack(ToolListMF.syringe_empty));
             }
         }
 
@@ -103,9 +102,7 @@ public class ItemSyringe extends ItemPotion {
                 return new ItemStack(ToolListMF.syringe_empty);
             }
 
-            if (!user.inventory.addItemStackToInventory(new ItemStack(ToolListMF.syringe_empty))) {
-                user.entityDropItem(new ItemStack(ToolListMF.syringe_empty), 0F);
-            }
+            Drops.giveOrDrop(user, new ItemStack(ToolListMF.syringe_empty));
         }
 
         return item;

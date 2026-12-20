@@ -1,5 +1,7 @@
 package minefantasy.mf2.item.gadget;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -14,7 +16,10 @@ import net.minecraftforge.common.ChestGenHooks;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import minefantasy.mf2.MineFantasyII;
+import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.block.tileentity.InventorySlots;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.item.list.ToolListMF;
@@ -141,27 +146,19 @@ public class ItemLootSack extends Item {
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer user) {
-        if (user.isSwingInProgress) return item;
-
+        if (world.isRemote || user.isSwingInProgress
+                || item.stackSize <= 0
+                || item.getItem() != this
+                || PlayerModeHelper.isSpectator(user))
+            return item;
+        if (!user.capabilities.isCreativeMode) --item.stackSize;
         user.swingItem();
-        if (!user.capabilities.isCreativeMode) {
-            --item.stackSize;
-        }
         user.playSound("mob.horse.leather", 1.0F, 1.5F);
-        if (!world.isRemote) {
-            ChestGenHooks gen = ChestGenHooks.getInfo(pool);
-            IInventory inv = new Loot(amount);
-            Random rand = new Random();
-            WeightedRandomChestContent.generateChestContents(rand, gen.getItems(rand), inv, 1 + rand.nextInt(amount));
-            for (int a = 0; a < inv.getSizeInventory(); a++) {
-                if (inv.getStackInSlot(a) != null) {
-                    ItemStack drop = inv.getStackInSlot(a);
-                    if (!user.inventory.addItemStackToInventory(drop)) {
-                        user.entityDropItem(drop, 0F);
-                    }
-                }
-            }
-        }
+        ChestGenHooks gen = ChestGenHooks.getInfo(pool);
+        Loot inv = new Loot(amount);
+        Random rand = world.rand;
+        WeightedRandomChestContent.generateChestContents(rand, gen.getItems(rand), inv, 1 + rand.nextInt(amount));
+        inv.giveTo(user);
         return item;
     }
 
@@ -173,6 +170,13 @@ public class ItemLootSack extends Item {
     public static class Loot implements IInventory {
 
         public ItemStack[] contents;
+        // Forge picks a random chest slot for each stack, even for multiple stacks from one roll.
+        private final List<ItemStack> overflow = new ArrayList<>();
+
+        private void giveTo(EntityPlayer user) {
+            for (ItemStack item : contents) Drops.giveOrDrop(user, item);
+            for (ItemStack item : overflow) Drops.giveOrDrop(user, item);
+        }
 
         public Loot(int count) {
             contents = new ItemStack[count];
@@ -190,17 +194,17 @@ public class ItemLootSack extends Item {
 
         @Override
         public ItemStack decrStackSize(int slot, int num) {
-            contents[slot].stackSize -= num;
-            return contents[slot];
+            return InventorySlots.take(contents, slot, num);
         }
 
         @Override
         public ItemStack getStackInSlotOnClosing(int slot) {
-            return null;
+            return InventorySlots.takeAll(contents, slot);
         }
 
         @Override
         public void setInventorySlotContents(int slot, ItemStack item) {
+            if (item != null && contents[slot] != null) overflow.add(contents[slot]);
             contents[slot] = item;
         }
 

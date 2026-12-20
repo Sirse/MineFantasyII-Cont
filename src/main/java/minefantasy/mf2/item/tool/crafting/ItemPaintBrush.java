@@ -8,6 +8,7 @@ import net.minecraft.world.World;
 import net.minecraftforge.oredict.OreDictionary;
 
 import minefantasy.mf2.api.crafting.refine.PaintOilRecipe;
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.rpg.SkillList;
@@ -74,7 +75,7 @@ public class ItemPaintBrush extends ItemBasicCraftTool implements IRackItem {
                 () -> ProtectionHelper.replaceBlock(user, world, x, y, z, paint, paintMeta, () -> {
                     if (!user.inventory.consumeInventoryItem(ComponentListMF.plant_oil)) return false;
                     ItemStack jug = new ItemStack(FoodListMF.jug_empty);
-                    if (!user.inventory.addItemStackToInventory(jug)) user.entityDropItem(jug, 0F);
+                    Drops.giveOrDrop(user, jug);
                     world.playAuxSFXAtEntity(user, 2001, x, y, z, Block.getIdFromBlock(paint) + (paintMeta << 12));
                     SkillList.construction.addXP(user, 1);
                     item.damageItem(1, user);

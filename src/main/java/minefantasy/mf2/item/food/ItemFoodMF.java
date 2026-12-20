@@ -22,6 +22,8 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.helpers.Cooldowns;
+import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.hunger.HungerSystemMF;
@@ -270,33 +272,22 @@ public class ItemFoodMF extends ItemFood {
 
     @Override
     public ItemStack onEaten(ItemStack food, World world, EntityPlayer consumer) {
+        if (world.isRemote || food.stackSize <= 0 || PlayerModeHelper.isSpectator(consumer)) return food;
+        ItemStack serving = food.copy();
+        serving.stackSize = 1;
+        if (!isDamageable()) {
+            return Drops.consumeOne(consumer, food, getLeftOver(serving), () -> eat(serving, world, consumer));
+        }
+        if (!consumer.capabilities.isCreativeMode && food.attemptDamageItem(1, consumer.getRNG())) --food.stackSize;
+        eat(serving, world, consumer);
+        return food;
+    }
+
+    private void eat(ItemStack food, World world, EntityPlayer consumer) {
         setEatDelay(consumer, 10);
         consumer.getFoodStats().func_151686_a(this, food);
         world.playSoundAtEntity(consumer, "random.burp", 0.5F, world.rand.nextFloat() * 0.1F + 0.9F);
-        this.onMFFoodEaten(food, world, consumer);
-
-        if (this.isDamageable())// Multifood
-        {
-            if (food.attemptDamageItem(1, consumer.getRNG())) {
-                --food.stackSize;
-                if (food.stackSize < 0) {
-                    food.stackSize = 0;
-                }
-            }
-        } else// Food
-        {
-            ItemStack left = getLeftOver(food);
-            if (left != null) {
-                if (food.stackSize == 1) {
-                    return left;
-                }
-                if (!consumer.inventory.addItemStackToInventory(left) && !consumer.worldObj.isRemote) {
-                    consumer.entityDropItem(left, 1.0F);
-                }
-            }
-            --food.stackSize;
-        }
-        return food;
+        onMFFoodEaten(food, world, consumer);
     }
 
     protected ItemStack getLeftOver(ItemStack food) {

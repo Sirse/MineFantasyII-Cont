@@ -150,9 +150,7 @@ public class BlockCakeMF extends Block {
     private void cutSlice(World world, int x, int y, int z, EntityPlayer user) {
         if (cakeSlice != null) {
             ItemStack slice = new ItemStack(cakeSlice);
-            if (!user.inventory.addItemStackToInventory(slice)) {
-                user.entityDropItem(slice, 1.0F);
-            }
+            Drops.giveOrDrop(user, slice, 1.0F);
         }
         int l = world.getBlockMetadata(x, y, z) + 1;
 
