@@ -21,6 +21,7 @@ import minefantasy.mf2.api.crafting.exotic.SpecialForging;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
@@ -174,7 +175,7 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public boolean tryCraft(EntityPlayer user, boolean rightClick) {
-        if (user == null || PlayerModeHelper.isSpectator(user)) return false;
+        if (!canWorkHere(user)) return false;
 
         String toolType = ToolHelper.getCrafterTool(user.getHeldItem());
         boolean hammer = ToolHelper.isHammer(toolType);
@@ -225,7 +226,7 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     private void ruinCraft() {
-        boolean paid = payGrid();
+        boolean paid = payGrid(project, value -> resetRecipe = value);
         resetWork();
         if (!paid) return;
         worldObj.playSoundEffect(xCoord + 0.5, yCoord + 0.8, zCoord + 0.5, "random.break", 1.0F, 0.8F);
@@ -236,10 +237,12 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     void craftItem(EntityPlayer lastHit) {
+        if (!canWorkHere(lastHit)) return;
         if (!GridProject.stillMakes(this)) {
             resetWork();
             return;
         }
+        List<ItemStack> returns = new ArrayList<>();
         if (this.canCraft()) {
             // Payment refreshes the grid, so capture the product, its heat and the skill first.
             ItemStack product = project.getProduct();
@@ -254,7 +257,7 @@ public class TileEntityAnvilMF extends TileEntityStation
                     project.require(MFRecipeKeys.HOT_OUTPUT, false));
             Skill skill = skillUsed;
             int xp = (int) (project.require(MFRecipeKeys.TIME, 0F) / 10F / (1.0F + getAbsoluteBalance())) + 1;
-            if (payGrid()) {
+            if (payGrid(project, value -> resetRecipe = value, returns)) {
                 placeResult(result);
                 if (skill != null) skill.addXP(lastHit, xp);
                 if (forge != null) {
@@ -268,6 +271,10 @@ public class TileEntityAnvilMF extends TileEntityStation
         }
         resetWork();
         updateCraftingData();
+        for (ItemStack stack : returns) {
+            PlayerStorage.insert(lastHit, stack);
+            if (stack.stackSize > 0) StationReturns.drop(this, stack);
+        }
     }
 
     private void placeResult(ItemStack result) {
@@ -351,11 +358,6 @@ public class TileEntityAnvilMF extends TileEntityStation
         return this.anvilTierRequired;
     }
 
-    /** Takes what the project owes from the grid; containers without room are dropped. False on a mismatch. */
-    private boolean payGrid() {
-        return payGrid(project, value -> resetRecipe = value);
-    }
-
     private boolean canFitResult(ItemStack result) {
         ItemStack resSlot = inventory[getSizeInventory() - 1];
         if (resSlot != null && result != null) {
@@ -409,7 +411,8 @@ public class TileEntityAnvilMF extends TileEntityStation
             return null;
         }
         CraftPlan.Builder plan = CraftPlan.builder(id == null ? REPAIR : id, checkedGeneration, getSizeInventory() - 1);
-        return GridProject.build(plan, this, GridRecipe.Grid.ANVIL, match, recipe);
+        // The smith takes the containers. Keep both the grid and the design/result slot free of empty pots.
+        return GridProject.build(plan.returns(), this, GridRecipe.Grid.ANVIL, match, recipe);
     }
 
     /** Shows the project on the station: the HUD and the hit checks read these. */

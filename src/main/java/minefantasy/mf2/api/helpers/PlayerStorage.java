@@ -50,7 +50,8 @@ public final class PlayerStorage {
     }
 
     /** Reduce the caller's private copy by the number inserted. */
-    static void insert(EntityPlayer player, ItemStack rest) {
+    public static void insert(EntityPlayer player, ItemStack rest) {
+        if (player.worldObj.isRemote || rest == null || rest.getItem() == null) return;
         ItemStack[] slots = player.inventory.mainInventory;
         for (int pass = 0; pass < 2 && rest.stackSize > 0; pass++) {
             for (int i = 0; i < size(player) && rest.stackSize > 0; i++) {

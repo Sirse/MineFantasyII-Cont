@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.TreeMap;
 
 import net.minecraft.entity.item.EntityItem;
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
@@ -129,16 +128,13 @@ public class StationBreakTest {
                 anvil.progress = anvil.progressMax / 2;
                 if (finished) {
                     anvil.progress = anvil.progressMax;
-                    call(
-                            anvil,
-                            "craftItem",
-                            new Class<?>[] { EntityPlayer.class },
-                            holding(helper, new ItemStack(ToolListMF.hammerStone)));
+                    FakePlayer smith = holding(helper, new ItemStack(ToolListMF.hammerStone));
+                    anvil.craftItem(smith);
+                    assertEquals(items(new ItemStack(emptyJar)), items(smith.inventory.getStackInSlot(1)));
                 }
                 Map<String, Integer> spilled = pickUp(helper);
                 breakAt(helper, 1, 1, 1);
-                Map<String, Integer> expected = finished
-                        ? items(new ItemStack(jar, 2), new ItemStack(emptyJar), new ItemStack(bar))
+                Map<String, Integer> expected = finished ? items(new ItemStack(jar, 2), new ItemStack(bar))
                         : items(new ItemStack(jar, 3));
                 assertEquals(finished ? "after the work" : "during the work", expected, merge(spilled, pickUp(helper)));
             }

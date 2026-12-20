@@ -52,8 +52,15 @@ public abstract class TileEntityStation extends TileEntityShown implements ISide
 
     /** Pays a grid project while suppressing recipe resets caused by the payment itself. */
     protected final boolean payGrid(CraftPlan project, Consumer<Boolean> suppressReset) {
-        if (project == null) return false;
         List<ItemStack> spill = new ArrayList<>();
+        boolean paid = payGrid(project, suppressReset, spill);
+        GridProject.drop(this, spill);
+        return paid;
+    }
+
+    /** Collect returns so a station can finish the product before any drop event fires. */
+    protected final boolean payGrid(CraftPlan project, Consumer<Boolean> suppressReset, List<ItemStack> spill) {
+        if (project == null || worldObj == null || worldObj.isRemote) return false;
         boolean paid;
         suppressReset.accept(true);
         try {
@@ -61,7 +68,6 @@ public abstract class TileEntityStation extends TileEntityShown implements ISide
         } finally {
             suppressReset.accept(false);
         }
-        GridProject.drop(this, spill);
         onInventoryChanged();
         return paid;
     }

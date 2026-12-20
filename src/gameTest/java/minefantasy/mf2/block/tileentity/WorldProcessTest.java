@@ -1195,6 +1195,108 @@ public class WorldProcessTest {
 
     // region special forging
 
+    private static TileEntityAnvilMF batchAnvil(GameTestHelper helper, FakePlayer smith) {
+        helper.setBlock(1, 1, 1, BlockListMF.anvilStone);
+        TileEntityAnvilMF anvil = helper.assertTileEntityPresent(TileEntityAnvilMF.class, 1, 1, 1);
+        anvil.tier = 5;
+        smith.setCurrentItemOrArmor(0, CustomToolListMF.standard_hammer.construct("Steel", "OakWood"));
+        return anvil;
+    }
+
+    private static TileEntityAnvilMF coalFluxBatch(GameTestHelper helper, FakePlayer smith) {
+        TileEntityAnvilMF anvil = batchAnvil(helper, smith);
+        ResearchLogic.forceUnlock(smith, KnowledgeListMF.coalflux);
+        anvil.setInventorySlotContents(0, new ItemStack(ComponentListMF.flux_pot, 3));
+        anvil.setInventorySlotContents(GridRecipe.Grid.ANVIL.width, new ItemStack(Items.coal, 3));
+        anvil.updateCraftingData();
+        assertTrue(anvil.canCraft());
+        return anvil;
+    }
+
+    private static void finishBatchHit(TileEntityAnvilMF anvil, FakePlayer smith) {
+        anvil.progress = anvil.progressMax - .1F;
+        assertTrue(anvil.tryCraft(smith, true));
+    }
+
+    @GameTest
+    public static void coalFluxStacksAndTheSmithKeepsThePots(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            TileEntityAnvilMF anvil = coalFluxBatch(helper, smith);
+            int output = anvil.getSizeInventory() - 1;
+            for (int i = 1; i <= 3; i++) {
+                finishBatchHit(anvil, smith);
+                assertNotNull(anvil.getStackInSlot(output));
+                assertSame(ComponentListMF.coal_flux, anvil.getStackInSlot(output).getItem());
+                assertEquals(i * 2, anvil.getStackInSlot(output).stackSize);
+                assertEquals(i, smith.inventory.getStackInSlot(1).stackSize);
+                assertSame(ComponentListMF.clay_pot, smith.inventory.getStackInSlot(1).getItem());
+            }
+            assertNull(anvil.getStackInSlot(0));
+            assertNull(anvil.getStackInSlot(GridRecipe.Grid.ANVIL.width));
+            assertEquals(0, dropped(ComponentListMF.coal_flux));
+            assertEquals(0, dropped(ComponentListMF.clay_pot));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void steelBatchReturnsTheCoalDustPots(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            TileEntityAnvilMF anvil = batchAnvil(helper, smith);
+            ResearchLogic.forceUnlock(smith, KnowledgeListMF.smeltSteel);
+            ItemStack iron = ItemHeated.createHotItem(ComponentListMF.bar("PigIron", 2), true);
+            ItemHeated.setTemp(iron, iron.getTagCompound().getInteger(Heatable.NBT_WorkableTemp) + 1);
+            anvil.setInventorySlotContents(0, new ItemStack(ComponentListMF.coalDust, 2));
+            anvil.setInventorySlotContents(GridRecipe.Grid.ANVIL.width, iron);
+            anvil.updateCraftingData();
+            for (int i = 1; i <= 2; i++) {
+                assertTrue(anvil.canCraft());
+                finishBatchHit(anvil, smith);
+                ItemStack output = anvil.getStackInSlot(anvil.getSizeInventory() - 1);
+                assertNotNull(output);
+                assertEquals(i, output.stackSize);
+                assertTrue(ItemStack.areItemStacksEqual(ComponentListMF.bar("Steel"), Heatable.getItem(output)));
+                assertSame(ComponentListMF.clay_pot, smith.inventory.getStackInSlot(1).getItem());
+                assertEquals(i, smith.inventory.getStackInSlot(1).stackSize);
+            }
+            assertEquals(0, dropped(ComponentListMF.hotItem));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void fullBackpackSpillsOnlyPaidPots(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            TileEntityAnvilMF anvil = coalFluxBatch(helper, smith);
+            fillBackpack(smith);
+            int output = anvil.getSizeInventory() - 1;
+            anvil.setInventorySlotContents(output, new ItemStack(Items.stick));
+            anvil.tryCraft(smith, true);
+            assertEquals(3, anvil.getStackInSlot(0).stackSize);
+            assertEquals(0, dropped(ComponentListMF.clay_pot));
+            anvil.setInventorySlotContents(output, null);
+            anvil.updateCraftingData();
+            finishBatchHit(anvil, smith);
+            assertEquals(2, anvil.getStackInSlot(0).stackSize);
+            assertSame(ComponentListMF.coal_flux, anvil.getStackInSlot(output).getItem());
+            assertEquals(1, dropped(ComponentListMF.clay_pot));
+            assertEquals(0, dropped(ComponentListMF.coal_flux));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
     private static TileEntityAnvilMF anvilWithBarRecipe(GameTestHelper helper, ItemStack inOutput) {
         reload(tx -> {
             tx.add(
