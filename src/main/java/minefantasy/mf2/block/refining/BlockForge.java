@@ -24,6 +24,7 @@ import minefantasy.mf2.api.heating.ForgeFuel;
 import minefantasy.mf2.api.heating.ForgeItemHandler;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.TongsHelper;
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.block.basic.BlockStation;
@@ -35,7 +36,6 @@ import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.item.tool.ItemLighterMF;
 import minefantasy.mf2.item.tool.crafting.ItemTongs;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
-import minefantasy.mf2.network.NetworkUtils;
 
 public class BlockForge extends BlockStation<TileEntityForge> {
 
@@ -110,19 +110,13 @@ public class BlockForge extends BlockStation<TileEntityForge> {
             if (held != null && !PlayerModeHelper.isSpectator(user)) {
                 if (side == 1 && held != null
                         && held.getItem() instanceof ItemTongs
-                        && onUsedTongs(world, user, held, tile)) {
+                        && TongsHelper.transfer(user, tile, 0, 1)) {
                     return true;
                 }
-                int l = ItemLighterMF.tryUse(held, user);
-                if (!isActive && l != 0) {
-                    user.playSound("fire.ignite", 1.0F, 1.0F);
-                    if (l == 1) {
-                        tile.fireUpForge();
-                        held.damageItem(1, user);
-                    }
-                    return true;
-                }
-                if (Heatable.canHeatItem(held) && tile.tryAddHeatable(held)) {
+                if (!isActive && ItemLighterMF.lightStation(user, tile::tryIgnite)) return true;
+                boolean heatable = Heatable.canHeatItem(held);
+                if (heatable && world.isRemote) return true;
+                if (heatable && tile.tryAddHeatable(held)) {
                     --held.stackSize;
                     if (held.stackSize <= 0) {
                         user.setCurrentItemOrArmor(0, null);
@@ -131,27 +125,8 @@ public class BlockForge extends BlockStation<TileEntityForge> {
                 }
 
                 ForgeFuel stats = ForgeItemHandler.getStats(held);
-                if (stats != null && tile.addFuel(stats, true, tier)) {
-                    if (user.capabilities.isCreativeMode) {
-                        return true;
-                    }
-                    ItemStack container = held.getItem().getContainerItem(held);
-                    if (container != null) {
-                        if (user.getHeldItem().stackSize == 1) {
-                            user.setCurrentItemOrArmor(0, container);
-                            return true;
-                        } else {
-                            if (!user.inventory.addItemStackToInventory(container)) {
-                                user.entityDropItem(container, 0.0F);
-                            }
-                            NetworkUtils.afterBlockUse(user);
-                        }
-                    }
-                    if (user.getHeldItem().stackSize == 1) {
-                        user.setCurrentItemOrArmor(0, null);
-                    } else {
-                        user.getHeldItem().stackSize--;
-                    }
+                if (stats != null && world.isRemote) return true;
+                if (stats != null && Drops.useFuel(user, held, () -> tile.addFuel(stats, true, tier))) {
                     return true;
                 }
                 if (!world.isRemote && ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.smeltDragonforge)
@@ -162,6 +137,7 @@ public class BlockForge extends BlockStation<TileEntityForge> {
                         user.getHeldItem().stackSize--;
                     }
                     tile.dragonHeartPower = 1.0F;
+                    tile.markDirty();
                     return true;
                 }
             }
@@ -170,28 +146,6 @@ public class BlockForge extends BlockStation<TileEntityForge> {
             }
         }
         return true;
-    }
-
-    private boolean onUsedTongs(World world, EntityPlayer user, ItemStack held, TileEntityForge tile) {
-        ItemStack contents = tile.getStackInSlot(0);
-        ItemStack grabbed = TongsHelper.getHeldItem(held);
-
-        // GRAB
-        if (grabbed == null) {
-            if (contents != null && contents.getItem() == ComponentListMF.hotItem) {
-                if (TongsHelper.trySetHeldItem(held, contents)) {
-                    tile.setInventorySlotContents(0, null);
-                    return true;
-                }
-            }
-        } else {
-            if (contents == null) {
-                tile.setInventorySlotContents(0, grabbed);
-                TongsHelper.clearHeldItem(held, user);
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override

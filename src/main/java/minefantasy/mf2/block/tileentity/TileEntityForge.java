@@ -19,6 +19,7 @@ import minefantasy.mf2.api.heating.AmbientTemperature;
 import minefantasy.mf2.api.heating.ForgeFuel;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.helpers.Functions;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.refine.IBellowsUseable;
@@ -319,10 +320,13 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
      * Fires the forge up
      */
     public void fireUpForge() {
-        if (getTier() == 1) {
-            return;
-        }
+        tryIgnite();
+    }
+
+    public boolean tryIgnite() {
+        if (worldObj.isRemote || getTier() == 1 || isLit()) return false;
         BlockForge.updateFurnaceBlockState(true, worldObj, xCoord, yCoord, zCoord);
+        return isLit();
     }
 
     public float getBellowsEffect() {
@@ -355,12 +359,10 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
             hasUsed = true;
             fuel = Math.min(fuel + stats.duration, maxFuel);// Fill as much as can fit
         }
-        if (stats.doesLight && !isLit()) {
-            fireUpForge();
-            hasUsed = true;
-        }
+        if (stats.doesLight && tryIgnite()) hasUsed = true;
         if (hasUsed) {
             fuelTemperature = stats.baseHeat;
+            saveLater();
         }
         return hasUsed;
     }
@@ -492,6 +494,8 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
     }
 
     public boolean tryAddHeatable(ItemStack held) {
+        if (held == null || held.getItem() == null || held.stackSize <= 0 || worldObj == null || worldObj.isRemote)
+            return false;
         ItemStack contents = inv[0];
         if (contents == null) {
             ItemStack placed = held.copy();
@@ -500,14 +504,14 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
             return true;
         } else if (contents.getItem() instanceof ItemHeated) {
             ItemStack hot = Heatable.getItem(contents);
-            if (hot != null && hot.isItemEqual(held)
-                    && ItemStack.areItemStackTagsEqual(held, hot)
-                    && contents.stackSize < contents.getMaxStackSize()) {
+            if (SafeStacks.sameKind(hot, held) && contents.stackSize
+                    < Math.min(hot.getMaxStackSize(), Math.min(contents.getMaxStackSize(), getInventoryStackLimit()))) {
                 // The new piece comes in at the air's heat, not the stack's: the stack takes their average
                 int count = contents.stackSize;
                 float cold = getAmbientTemperature();
                 ItemHeated.setTemp(contents, Math.round((ItemHeated.getTemp(contents) * count + cold) / (count + 1)));
                 contents.stackSize++;
+                markDirty();
                 return true;
             }
         }

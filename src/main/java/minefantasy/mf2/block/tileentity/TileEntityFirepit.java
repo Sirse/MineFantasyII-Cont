@@ -21,6 +21,7 @@ import minefantasy.mf2.api.crafting.MineFantasyFuels;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.Functions;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.rpg.RPGElements;
 import minefantasy.mf2.api.rpg.SkillList;
@@ -60,6 +61,7 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
             if (fuel > 0) {
                 fuel--;
                 charcoal += (0.25F / 20F / 60F);
+                worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
             }
 
             if (fuel <= 0) {
@@ -116,13 +118,24 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
         return worldObj.getBlock(xCoord + x, yCoord + y, zCoord + z).getMaterial() == Material.water;
     }
 
-    public boolean addFuel(ItemStack input) {
+    public boolean fuelFrom(EntityPlayer player, ItemStack input) {
         int amount = getItemBurnTime(input);
+        if (amount <= 0 || fuel >= maxFuel) return false;
+        return worldObj.isRemote || Drops.useFuel(player, input, () -> addFuel(amount));
+    }
+
+    public boolean addFuel(ItemStack input) {
+        return addFuel(getItemBurnTime(input));
+    }
+
+    private boolean addFuel(int amount) {
         if (amount > 0 && fuel < maxFuel) {
+            if (worldObj.isRemote) return true;
             fuel += amount;
             if (fuel > maxFuel) {
                 fuel = maxFuel;
             }
+            markDirty();
             sendState(true);
             return true;
         }
@@ -220,6 +233,11 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     }
 
     public boolean tryCook(EntityPlayer player, ItemStack held) {
+        if (held == null || player.getHeldItem() != held
+                || !isBurning()
+                || held.stackSize <= 0
+                || held.stackSize > held.getMaxStackSize())
+            return false;
         if (held.getItem() instanceof ItemFood) {
             player.swingItem();
             if (worldObj.isRemote) {
@@ -237,7 +255,25 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
                 }
                 boolean success = (rand.nextFloat() * 100) < chance;
                 ItemStack creation = success ? result.copy() : new ItemStack(FoodListMF.burnt_food);
-                Drops.toPlayer(player, creation);
+                if (creation.stackSize <= 0 || creation.stackSize > SafeStacks.room(null, creation, 64)) return false;
+                boolean spend = !player.capabilities.isCreativeMode;
+                ItemStack before = held.copy();
+                ItemStack container = spend ? SafeStacks.containerOf(held) : null;
+                boolean last = spend && held.stackSize == 1;
+                int wrapperSlot = -1;
+                if (!last && container != null) {
+                    wrapperSlot = Drops.roomFor(player, container, -1);
+                    if (wrapperSlot < 0) return false;
+                }
+                int mealSlot = last && container == null ? player.inventory.currentItem
+                        : Drops.roomFor(player, creation, wrapperSlot);
+                if (mealSlot < 0 || player.getHeldItem() != held
+                        || !ItemStack.areItemStacksEqual(before, held)
+                        || !isBurning())
+                    return false;
+                if (spend && --held.stackSize == 0) player.setCurrentItemOrArmor(0, container);
+                if (wrapperSlot >= 0) Drops.dropOrRestore(player, container, wrapperSlot);
+                Drops.dropOrRestore(player, creation, mealSlot);
                 SkillList.provisioning.addXP(player, success ? 2 : 1);
                 return true;
             }

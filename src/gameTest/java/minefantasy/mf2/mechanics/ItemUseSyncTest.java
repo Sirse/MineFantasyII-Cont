@@ -297,6 +297,32 @@ public class ItemUseSyncTest {
     }
 
     @GameTest
+    public static void lighterWearsOnlyForNewFire(GameTestHelper helper) {
+        helper.setBlock(1, 1, 1, Blocks.stone);
+        helper.setBlock(1, 2, 1, Blocks.stone);
+        TestPos stone = helper.absolute(1, 1, 1);
+        TestPos above = helper.absolute(1, 2, 1);
+        World world = helper.getWorld();
+        try (Watcher watcher = holding(helper, stone, new ItemStack(ToolListMF.tinderbox))) {
+            ItemStack tool = watcher.player.getHeldItem();
+            watcher.player.getRNG().setSeed(42L);
+            for (int i = 0; i < 10; i++) use(watcher, world, stone);
+            assertEquals(0, tool.getItemDamage());
+            helper.setBlock(1, 2, 1, Blocks.air);
+            try (Overrides ignored = new Overrides().set(() -> world.isRemote, v -> world.isRemote = v, true)) {
+                for (int i = 0; i < 10; i++) tool.getItem()
+                        .onItemUse(tool, watcher.player, world, stone.x(), stone.y(), stone.z(), 1, .5F, 1F, .5F);
+                assertEquals(Blocks.air, at(world, above));
+                assertEquals(0, tool.getItemDamage());
+            }
+            for (int i = 0; i < 20; i++) use(watcher, world, stone);
+            assertEquals(Blocks.fire, at(world, above));
+            assertEquals(1, tool.getItemDamage());
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void aRefusedLighterStartsNoFire(GameTestHelper helper) {
         helper.setBlock(1, 1, 1, Blocks.stone);
         TestPos stone = helper.absolute(1, 1, 1);
@@ -305,7 +331,9 @@ public class ItemUseSyncTest {
         DenyPlacing deny = new DenyPlacing();
         try (Overrides overrides = new Overrides().listen(deny);
                 Watcher watcher = holding(helper, stone, new ItemStack(ToolListMF.tinderbox))) {
+            watcher.player.getRNG().setSeed(42L);
             for (int strike = 0; strike < 20; strike++) use(watcher, world, stone);
+            assertEquals(0, watcher.player.getHeldItem().getItemDamage());
             assertEquals("protection was asked", Blocks.fire, deny.placed);
             assertEquals(Blocks.air, at(world, above));
             Block shown = shown(watcher, above);

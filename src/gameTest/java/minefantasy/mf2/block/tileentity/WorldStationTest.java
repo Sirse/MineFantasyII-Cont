@@ -15,13 +15,18 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 import minefantasy.mf2.api.cooking.CookRecipe;
 import minefantasy.mf2.api.crafting.GridRecipe;
 import minefantasy.mf2.api.crafting.MFRecipes;
+import minefantasy.mf2.api.crafting.MineFantasyFuels;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
+import minefantasy.mf2.api.recipe.RecipeRegistrationException;
+import minefantasy.mf2.api.recipe.Usage;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFC;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFH;
+import minefantasy.mf2.config.ConfigHardcore;
 import minefantasy.mf2.gametest.Modders;
+import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.ToolListMF;
 
@@ -184,6 +189,23 @@ public class WorldStationTest {
                         0));
     }
 
+    @GameTest
+    public static void spitSavesAnUnfinishedMeal(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            cookingRecipe("saving", Input.of(seed), new ItemStack(flour), 1000, false);
+            TileEntityRoast spit = spitOverFire(helper, new ItemStack(seed));
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(spit.xCoord, spit.zCoord);
+            chunk.isModified = false;
+            spit.cook(100);
+            assertTrue(spit.progress > 0 && chunk.isModified);
+            assertSame(seed, spit.getStackInSlot(0).getItem());
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
     @GameTest(timeoutTicks = 600)
     public static void spitCooksOverALitFire(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
@@ -264,6 +286,231 @@ public class WorldStationTest {
 
     // region blast furnace
 
+    private static void buildTwoChambers(GameTestHelper helper) {
+        helper.setBlock(2, 1, 2, BlockListMF.crucible);
+        helper.setBlock(2, 2, 2, BlockListMF.blast_heater);
+        for (int[] corner : new int[][] { { 1, 1 }, { 3, 1 }, { 1, 3 }, { 3, 3 } })
+            helper.setBlock(corner[0], 2, corner[1], BlockListMF.firebricks);
+        for (int y = 3; y <= 4; y++) {
+            helper.setBlock(2, y, 2, BlockListMF.blast_chamber);
+            for (int[] side : new int[][] { { 1, 2 }, { 3, 2 }, { 2, 1 }, { 2, 3 } })
+                helper.setBlock(side[0], y, side[1], BlockListMF.firebricks);
+        }
+    }
+
+    @GameTest
+    public static void blastDoesNotMergeDifferentTagsOrLosePartialOverflow(GameTestHelper helper) {
+        Stations.begin(helper);
+        try (Overrides overrides = new Overrides()
+                .set(() -> ConfigHardcore.HCCreduceIngots, value -> ConfigHardcore.HCCreduceIngots = value, false)) {
+            buildTwoChambers(helper);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityCrucible pot = helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 1, 2);
+            pot.setInventorySlotContents(9, new ItemStack(bar, 63));
+            ItemStack tagged = new ItemStack(bar).setStackDisplayName("different");
+            heater.dropItem(tagged);
+            assertEquals(63, pot.getStackInSlot(9).stackSize);
+            assertEquals(1, dropped(bar));
+            assertTrue(ItemStack.areItemStacksEqual(tagged, droppedStacks(bar).get(0)));
+            ItemStack batch = new ItemStack(bar, 3);
+            heater.dropItem(batch);
+            assertEquals(64, pot.getStackInSlot(9).stackSize);
+            assertEquals(3, dropped(bar));
+            assertEquals(3, batch.stackSize);
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void blastRejectsContainerInputsAndReturnsWornToolsOutsideTheCrucible(GameTestHelper helper) {
+        Stations.begin(helper);
+        try (Overrides overrides = new Overrides()
+                .set(() -> ConfigHardcore.HCCreduceIngots, value -> ConfigHardcore.HCCreduceIngots = value, true)) {
+            RecipeRegistrationException rejected = assertThrows(
+                    RecipeRegistrationException.class,
+                    () -> reload(
+                            tx -> tx.add(
+                                    MFRecipes.BLAST_FURNACE,
+                                    id("blast_furnace", "jar"),
+                                    ProcessRecipe.of(Input.of(jar).usage(Usage.CONTAINER), new ItemStack(bar)),
+                                    0)));
+            assertTrue(rejected.getMessage().contains("CONTAINER"));
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLAST_FURNACE,
+                            id("blast_furnace", "tool"),
+                            ProcessRecipe.of(Input.of(stackedTool).usage(Usage.damage(1)), new ItemStack(bar)),
+                            0));
+            buildTwoChambers(helper);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityBlastFC low = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 3, 2);
+            TileEntityCrucible pot = helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 1, 2);
+            low.tempUses = 3;
+            low.setInventorySlotContents(1, new ItemStack(stackedTool, 2));
+            heater.fuel = 10000;
+            heater.updateBuild();
+            for (int cycle = 1; cycle <= 2; cycle++) {
+                heater.updateEntity();
+                heater.progress = TileEntityBlastFH.maxProgress - 1;
+                heater.updateEntity();
+                assertSame(bar, pot.getStackInSlot(9).getItem());
+                assertEquals(cycle, pot.getStackInSlot(9).stackSize);
+                assertEquals(1, dropped(stackedTool));
+                assertEquals(1, droppedStacks(stackedTool).get(0).getItemDamage());
+                assertEquals(1, low.getStackInSlot(1).stackSize);
+                assertEquals(cycle - 1, low.getStackInSlot(1).getItemDamage());
+            }
+            assertEquals(1, low.tempUses);
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void blastHeaterReturnsOneWrapperPerBurn(GameTestHelper helper) {
+        Stations.begin(helper);
+        MineFantasyFuels.Fuel registered = MineFantasyFuels.BLAST.addScript(new ItemStack(wrappedFuel), 40);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLAST_FURNACE,
+                            id("blast_furnace", "wrapped"),
+                            ProcessRecipe.of(Input.of(junk), new ItemStack(bar)),
+                            0));
+            buildTwoChambers(helper);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityBlastFC low = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 3, 2);
+            low.tempUses = 3;
+            low.setInventorySlotContents(1, new ItemStack(junk));
+            heater.setInventorySlotContents(0, new ItemStack(wrappedFuel, 2));
+            heater.updateBuild();
+            heater.updateEntity();
+            assertEquals(1, dropped(emptyJar));
+            assertEquals(1, heater.getStackInSlot(0).stackSize);
+            assertFalse(heater.canExtractItem(0, heater.getStackInSlot(0), 2));
+            heater.fuel = 1;
+            heater.updateEntity();
+            assertSame(emptyJar, heater.getStackInSlot(0).getItem());
+            assertEquals(1, heater.getStackInSlot(0).stackSize);
+            assertTrue(heater.canExtractItem(0, heater.getStackInSlot(0), 2));
+            heater.updateEntity();
+            assertEquals(1, dropped(emptyJar));
+        } finally {
+            MineFantasyFuels.BLAST.removeScript(registered);
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void blastMovesWholeBatchesAndCompletesPartialOnes(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            // The concurrent single-ore smelt also publishes its recipe during this test.
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLAST_FURNACE,
+                            id("blast_furnace", "pair"),
+                            ProcessRecipe.of(Input.of(metaBar).amount(2), new ItemStack(bar)),
+                            0));
+            buildTwoChambers(helper);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityBlastFC low = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 3, 2);
+            TileEntityBlastFC high = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 4, 2);
+            TileEntityCrucible pot = helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 1, 2);
+            high.setInventorySlotContents(1, new ItemStack(metaBar));
+            for (int i = 0; i < 5; i++) high.updateEntity();
+            assertNull(low.getStackInSlot(1));
+            assertEquals(1, high.getStackInSlot(1).stackSize);
+            high.setInventorySlotContents(1, new ItemStack(metaBar, 3));
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(low.xCoord, low.zCoord);
+            chunk.isModified = false;
+            for (int i = 0; i < 10; i++) high.updateEntity();
+            assertTrue(chunk.isModified);
+            assertEquals(2, low.getStackInSlot(1).stackSize);
+            assertEquals(1, high.getStackInSlot(1).stackSize);
+            low.tempUses = 3;
+            heater.fuel = 10000;
+            heater.updateBuild();
+            heater.updateEntity();
+            heater.progress = TileEntityBlastFH.maxProgress - 1;
+            heater.updateEntity();
+            assertEquals(1, pot.getStackInSlot(9).stackSize);
+            assertNull(low.getStackInSlot(1));
+            low.setInventorySlotContents(1, new ItemStack(metaBar).setStackDisplayName("different"));
+            for (int i = 0; i < 5; i++) high.updateEntity();
+            assertEquals(1, low.getStackInSlot(1).stackSize);
+            low.setInventorySlotContents(1, new ItemStack(metaBar));
+            for (int i = 0; i < 5; i++) high.updateEntity();
+            assertEquals(2, low.getStackInSlot(1).stackSize);
+            assertNull(high.getStackInSlot(1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void blastRejectsSwappedAndLateRecipes(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(tx -> {
+                tx.add(
+                        MFRecipes.BLAST_FURNACE,
+                        id("blast_furnace", "first"),
+                        ProcessRecipe.of(Input.of(ore), new ItemStack(bar)),
+                        0);
+                tx.add(
+                        MFRecipes.BLAST_FURNACE,
+                        id("blast_furnace", "second"),
+                        ProcessRecipe.of(
+                                Input.of(seed).usage(minefantasy.mf2.api.recipe.Usage.CATALYST),
+                                new ItemStack(bar)),
+                        0);
+            });
+            buildTwoChambers(helper);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityBlastFC low = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 3, 2);
+            TileEntityBlastFC high = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 4, 2);
+            TileEntityCrucible pot = helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 1, 2);
+            low.tempUses = high.tempUses = 3;
+            low.setInventorySlotContents(1, new ItemStack(ore));
+            heater.fuel = 10000;
+            heater.updateBuild();
+            heater.updateEntity();
+            assertTrue(heater.progress > 0);
+            heater.progress = TileEntityBlastFH.maxProgress - 1;
+            low.setInventorySlotContents(1, new ItemStack(seed));
+            heater.updateEntity();
+            assertNull(pot.getStackInSlot(9));
+            assertEquals(3, low.tempUses);
+            assertEquals(1F, heater.progress, 0F);
+            heater.progress = TileEntityBlastFH.maxProgress - 1;
+            high.setInventorySlotContents(1, new ItemStack(ore));
+            heater.updateEntity();
+            assertEquals(1, pot.getStackInSlot(9).stackSize);
+            assertEquals(2, low.tempUses);
+            assertEquals(3, high.tempUses);
+            assertSame(ore, high.getStackInSlot(1).getItem());
+            heater.updateEntity();
+            heater.progress = TileEntityBlastFH.maxProgress - 1;
+            heater.updateEntity();
+            assertEquals(3, pot.getStackInSlot(9).stackSize);
+            assertNull(high.getStackInSlot(1));
+            assertEquals(2, high.tempUses);
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(low.xCoord, low.zCoord);
+            chunk.isModified = false;
+            assertFalse(low.shouldRemoveCarbon());
+            assertTrue("unrecorded carbon use", chunk.isModified);
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
     @GameTest(timeoutTicks = 200)
     public static void blastFurnaceSmeltsIntoTheCrucibleBelow(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
@@ -294,6 +541,8 @@ public class WorldStationTest {
         chamber.setInventorySlotContents(0, new ItemStack(carbon));
         chamber.setInventorySlotContents(1, new ItemStack(ore));
         heater.fuel = 10000;
+        heater.updateEntity();
+        assertTrue("the chamber did not start", heater.progress > 0);
         // Skip most of the long smelt; the last ticks run for real
         heater.progress = TileEntityBlastFH.maxProgress - 5;
         Stations.keepUntilFinished();

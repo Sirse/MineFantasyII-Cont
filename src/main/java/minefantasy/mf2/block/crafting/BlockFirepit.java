@@ -9,7 +9,6 @@ import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
-import net.minecraft.item.ItemFlintAndSteel;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.DamageSource;
@@ -20,19 +19,16 @@ import net.minecraft.world.World;
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
-import minefantasy.mf2.api.tool.ILighter;
 import minefantasy.mf2.block.basic.BlockTiled;
 import minefantasy.mf2.block.tileentity.InventorySlots;
 import minefantasy.mf2.block.tileentity.TileEntityFirepit;
 import minefantasy.mf2.item.list.CreativeTabMF;
-import minefantasy.mf2.network.NetworkUtils;
+import minefantasy.mf2.item.tool.ItemLighterMF;
 
 public class BlockFirepit extends BlockTiled<TileEntityFirepit> {
 
     public static int firepit_RI = 112;
-    private Random rand = new Random();
 
     public BlockFirepit() {
         super(Material.wood, TileEntityFirepit.class);
@@ -63,79 +59,18 @@ public class BlockFirepit extends BlockTiled<TileEntityFirepit> {
             boolean burning = firepit.isBurning();
 
             if (held != null) {
-                if (firepit.addFuel(held) && !player.capabilities.isCreativeMode) {
-                    if (!world.isRemote) {
-                        ItemStack container = held.getItem().getContainerItem(held);
-                        if (held.stackSize == 1) {
-                            if (container != null) {
-                                player.setCurrentItemOrArmor(0, container);
-                            } else {
-                                player.setCurrentItemOrArmor(0, null);
-                            }
-                        } else {
-                            held.stackSize--;
-                            if (container != null) {
-                                if (!player.inventory.addItemStackToInventory(container)) {
-                                    player.entityDropItem(container, 0F);
-                                }
-                                NetworkUtils.afterBlockUse(player);
-                            }
-                        }
-                    }
+                if (firepit.fuelFrom(player, held)) {
                     return true;
                 }
 
                 if (burning) {
-                    if (firepit.tryCook(player, held) && !player.capabilities.isCreativeMode) {
-                        ItemStack contain = held.getItem().getContainerItem(held);
-                        --held.stackSize;
-                        if (held.stackSize <= 0) {
-                            if (contain != null) {
-                                player.setCurrentItemOrArmor(0, contain);
-                            } else player.setCurrentItemOrArmor(0, null);
-                        } else if (contain != null) {
-                            Drops.toPlayer(player, contain);
-                        }
-                    }
+                    firepit.tryCook(player, held);
                     return true;
                 } else if (firepit.fuel > 0) {
-                    if (held.getItem() instanceof ILighter) {
-                        world.playSoundEffect(
-                                x + 0.5D,
-                                y - 0.5D,
-                                z + 0.5D,
-                                "fire.ignite",
-                                1.0F,
-                                rand.nextFloat() * 0.4F + 0.8F);
-                        world.spawnParticle("flame", x + 0.5D, y - 0.5D, z + 0.5D, 0F, 0F, 0F);
-
-                        ILighter lighter = (ILighter) held.getItem();
-                        if (lighter.canLight()) {
-                            if (rand.nextDouble() < lighter.getChance()) {
-                                if (!world.isRemote) {
-                                    firepit.setLit(true);
-                                    held.damageItem(1, player);
-                                }
-                            }
-                            return true;
-                        }
-                    }
-                    if (held.getItem() instanceof ItemFlintAndSteel) {
-                        world.playSoundEffect(
-                                x + 0.5D,
-                                y - 0.5D,
-                                z + 0.5D,
-                                "fire.ignite",
-                                1.0F,
-                                rand.nextFloat() * 0.4F + 0.8F);
-                        world.spawnParticle("flame", x + 0.5D, y - 0.5D, z + 0.5D, 0F, 0F, 0F);
-
-                        if (!world.isRemote) {
-                            firepit.setLit(true);
-                            held.damageItem(1, player);
-                        }
-                        return true;
-                    }
+                    if (ItemLighterMF.lightStation(player, () -> {
+                        firepit.setLit(true);
+                        return firepit.isBurning();
+                    })) return true;
                 }
             }
         }
