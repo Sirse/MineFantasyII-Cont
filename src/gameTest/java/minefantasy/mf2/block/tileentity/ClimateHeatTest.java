@@ -7,6 +7,7 @@ import static minefantasy.mf2.gametest.Ticks.tick;
 
 import java.util.Arrays;
 
+import net.minecraft.entity.Entity;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -24,6 +25,8 @@ import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.refine.Alloy;
 import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.entity.EntityFireBlast;
+import minefantasy.mf2.entity.EntitySmoke;
 import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.gametest.Templates;
 
@@ -281,6 +284,7 @@ public class ClimateHeatTest {
             assertEquals(0, heater.fuel);
             assertEquals(0F, heater.progress, 0F);
             assertTrue("stopped furnace was not marked for saving", world.getChunkFromBlockCoords(x, z).isModified);
+            clearFurnaceEffects(world, x, z);
             provider.unloadChunksIfNotNearSpawn(x >> 4, z >> 4);
             provider.unloadQueuedChunks();
             assertFalse(provider.chunkExists(x >> 4, z >> 4));
@@ -299,6 +303,20 @@ public class ClimateHeatTest {
             Stations.end();
         }
         helper.succeed();
+    }
+
+    // Thousands of tile updates run in one world tick. The effects have had no entity ticks to expire,
+    // and loading the dormant chunk immediately would register them again before the unload queue runs.
+    private static void clearFurnaceEffects(WorldServer world, int x, int z) {
+        for (java.util.List<?> section : world.getChunkFromBlockCoords(x, z).entityLists) {
+            for (Object effect : section.toArray()) {
+                if (!(effect instanceof EntitySmoke || effect instanceof EntityFireBlast)) continue;
+                Entity entity = (Entity) effect;
+                world.removePlayerEntityDangerously(entity);
+                assertNull("furnace effect still registered", world.getEntityByID(entity.getEntityId()));
+                assertFalse("furnace effect would reload", section.contains(entity));
+            }
+        }
     }
 
     private static TileEntityForge reloadForge(WorldServer world, ChunkProviderServer provider, int x, int y, int z) {
