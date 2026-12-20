@@ -1,4 +1,5 @@
 #!/bin/sh
+set -eu
 # Turns every recipe setting in the given MineFantasy config directory away from its default, so a second game test
 # run loads the recipe code the default settings skip.
 c="$1"

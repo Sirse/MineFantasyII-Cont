@@ -347,6 +347,10 @@ tasks.named<JavaExec>("runClient").configure {
 tasks.named<JavaExec>("runServer").configure {
   dependsOn(tasks.named("gameTestClasses"))
   classpath(gameTest.output, gameTestMods)
+  // Opt in for the installed-mod test without adding Et Futurum to the usual runtime or published metadata.
+  if (project.hasProperty("testEtFuturum")) {
+    classpath(configurations.compileClasspath.get().filter { it.name.startsWith("etfuturum-") })
+  }
   // -PupdateRecipeIds: the native recipe id snapshot is rewritten from what the mod registers, instead of checked
   if (project.hasProperty("updateRecipeIds")) {
     jvmArgs(

@@ -2,9 +2,9 @@ name: Build
 
 on:
   push:
-    branches: [ "**" ]
+    branches: ["**"]
   pull_request:
-    branches: [ "**" ]
+  workflow_call:
 
 permissions:
   contents: read
@@ -12,54 +12,50 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 60
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup JDK (for Gradle)
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          distribution: 'temurin'
+          persist-credentials: false
+
+      - uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
           java-version: '25'
 
-      - name: Setup Gradle (with caching)
-        uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
+      - name: Build and verify the release archives
+        run: |
+          ./gradlew setupCIWorkspace build gameTestClasses --stacktrace
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 .github/scripts/check-build.py package --tag "$GITHUB_REF_NAME"
+          else
+            python3 .github/scripts/check-build.py package
+          fi
 
-      - name: Setup CI workspace
-        run: ./gradlew setupCIWorkspace --stacktrace -S
+      - name: Check release and report failure cases
+        run: python3 .github/scripts/test-check-build.py
 
-      - name: Build
-        run: ./gradlew build --stacktrace -S
-
-      # The game tests (Horizon-QA) run on a development server; its reports are kept even when they fail
-      - name: Game tests
+      - name: Run server tests and installed-mod checks
         run: |
           mkdir -p run
           echo "eula=true" > run/eula.txt
-          ./gradlew runServer -PgameTests --stacktrace -S
+          bash .github/scripts/test-server.sh
 
-      - name: Upload game test reports
+      - name: Keep separate Horizon-QA reports
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: horizonqa-reports
-          path: build/horizonqa/
+          path: build/ci-reports/
+          if-no-files-found: warn
 
-      # Recipes behind settings only load when the settings are changed: the first run wrote the default config, so
-      # turn every recipe setting around and check the mod still loads. Recipe ids differ there, so one quick test is
-      # enough; the run fails on its own when the mod does not load.
-      - name: Load with other recipe settings
-        run: |
-          sh .github/scripts/flip-recipe-settings.sh run/config/MineFantasyII
-          ./gradlew runServer -PgameTests -PgameTestSelection=minefantasy2:PerSourceTest --stacktrace -S
-
-      - name: Upload JARs
-        if: success()
-        uses: actions/upload-artifact@v7
+      - name: Upload the checked archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: build-artifacts
-          path: build/libs/*.jar
+          path: build/release/
+          if-no-files-found: error

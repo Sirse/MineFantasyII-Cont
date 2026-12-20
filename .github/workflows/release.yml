@@ -2,53 +2,33 @@ name: Release
 
 on:
   push:
-    tags:
-      # Release tags carry the bare version, as every tag in this repository does: 2.8.14.6, 2.8.14.5u, 2.8.15.
-      # The previous 'v*' pattern matched none of them, so this workflow had never run.
-      - '[0-9]*'
+    tags: ['[0-9]*']
+
+permissions:
+  contents: read
 
 jobs:
-  build-and-release:
+  verify:
+    uses: ./.github/workflows/gradle.yml
+
+  publish:
+    needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          fetch-depth: 0
+          name: build-artifacts
+          path: release
 
-      - name: Validate Gradle Wrapper
-        uses: gradle/actions/wrapper-validation@v6
-
-      - name: Setup JDK (for Gradle)
-        uses: actions/setup-java@v5
-        with:
-          distribution: 'temurin'
-          java-version: '25'
-
-      - name: Setup Gradle (with caching)
-        uses: gradle/actions/setup-gradle@v6
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      - name: Setup CI workspace
-        run: ./gradlew setupCIWorkspace --stacktrace -S
-
-      - name: Build
-        run: ./gradlew build --stacktrace -S
-
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: jars
-          path: build/libs/*.jar
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: build/libs/*.jar
+      - name: Verify checksums and publish the tested build
+        working-directory: release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --strict --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.jar SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes \
+            --title "MineFantasy II $GITHUB_REF_NAME"
