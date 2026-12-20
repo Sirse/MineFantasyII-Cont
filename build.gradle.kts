@@ -3,31 +3,19 @@ import org.jetbrains.gradle.ext.RunConfigurationContainer
 
 plugins {
   id("java-library")
-  id("org.jetbrains.gradle.plugin.idea-ext") version "1.4.1"
+  alias(libs.plugins.ideaExt)
   id("eclipse")
-  id("com.gtnewhorizons.retrofuturagradle") version "2.0.8"
-  id("com.diffplug.spotless") version "8.12.0"
+  alias(libs.plugins.rfg)
+  alias(libs.plugins.spotless)
 }
 
 group = "minefantasy.mf2.minefantasy2"
 version = "2.8.15.4"
 
 val mcVersion = "1.7.10"
-val versionGTNHLib = "0.12.21"
-val versionNEI = "2.9.35-GTNH"
-val versionWaila = "1.20.4"
-val versionCraftTweaker = "3.5.0"
-val versionBattlegear = "1.7.3-backhand"
-val versionBackhand = "1.9.2"
-val versionThaumcraft = "1.7.10-4.2.3.5"
-val versionBaubles = "1.0.1.10"
-val versionHorizonQA = "0.15.0"
-val versionEnviroMine = "1.3.148-ESE-0x05"
-val versionSereneSeasons = "1.3.1"
-val versionEtFuturum = "2.7.10-GTNH"
 val climateLibrariesCommit = "f51137614349ec0cfc88a902a7df9e63d568dc58"
 // Mixin runtime (UniMixins), a required dependency: one hook on vanilla's block harvesting. Published on JitPack
-val mixinProvider = "com.github.LegacyModdingMC.UniMixins:unimixins-all-1.7.10:0.3.2:dev"
+val mixinProvider = "com.github.LegacyModdingMC.UniMixins:unimixins-all-1.7.10:${libs.versions.unimixins.get()}:dev"
 val mixinRefMap = "mixins.minefantasy2.refmap.json"
 val coreModClass = "minefantasy.mf2.coremod.MineFantasyCore"
 java {
@@ -108,6 +96,18 @@ val gameTestMods: Configuration = configurations.create("gameTestMods") {
   description = "Mods the game tests need on the development server, never published"
   isCanBeConsumed = false
 }
+dependencyLocking { lockMode.set(LockMode.STRICT) }
+
+// Only lock classpaths shared by builds on every OS. RFG resolves native tools separately.
+listOf("compileClasspath", "runtimeClasspath", "annotationProcessor", gameTestMods.name).forEach { name ->
+  configurations.named(name) { resolutionStrategy.activateDependencyLocking() }
+}
+
+tasks.withType<AbstractArchiveTask>().configureEach {
+  isPreserveFileTimestamps = false
+  isReproducibleFileOrder = true
+}
+
 val gameTest: SourceSet = sourceSets.create("gameTest") {
   compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath + gameTestMods
   runtimeClasspath += output + compileClasspath
@@ -157,80 +157,80 @@ repositories {
 
 dependencies {
   // Optional climate integrations: compile against their real APIs, never ship or load the mods automatically.
-  compileOnly("enviromine:enviromine:$versionEnviroMine:dev") { isTransitive = false }
-  compileOnly(modUtils.deobfuscate("sereneseasons:SereneSeasons:$versionSereneSeasons"))
+  compileOnly("enviromine:enviromine:${libs.versions.enviromine.get()}:dev") { isTransitive = false }
+  compileOnly(modUtils.deobfuscate("sereneseasons:SereneSeasons:${libs.versions.sereneSeasons.get()}"))
   // Same for Et Futurum Requiem: its registries are filled one way at load completion, never queried back.
-  compileOnly("etfuturum:etfuturum:$versionEtFuturum:dev") { isTransitive = false }
+  compileOnly("etfuturum:etfuturum:${libs.versions.etFuturum.get()}:dev") { isTransitive = false }
 
-  annotationProcessor("org.ow2.asm:asm-debug-all:5.2")
-  annotationProcessor("com.google.guava:guava:33.8.0-jre")
-  annotationProcessor("com.google.code.gson:gson:2.15.0")
+  annotationProcessor(libs.asm)
+  annotationProcessor(libs.guava)
+  annotationProcessor(libs.gson)
   annotationProcessor(mixinProvider)
   implementation(modUtils.enableMixins(mixinProvider, mixinRefMap))
 
   // NEI requires GTNHLib 0.12.12 or newer at launch. Backhand brings an older version.
-  runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:${versionGTNHLib}:dev")
-  api("com.github.GTNewHorizons:NotEnoughItems:${versionNEI}:dev") {
+  runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:${libs.versions.gtnhlib.get()}:dev")
+  api("com.github.GTNewHorizons:NotEnoughItems:${libs.versions.nei.get()}:dev") {
     // NEI ships generated parsers. Forge 1.7.10 cannot scan the Java 11 ANTLR generator.
     exclude(group = "org.antlr", module = "antlr4")
   }
-  api("org.antlr:antlr4-runtime:4.13.2")
+  api(libs.antlr)
   // Waila is optional: its provider is loaded only by Waila's IMC callback. Not transitive: it drags in
   // cofh-core from the CurseForge repository, which this build does not declare, and its own older NEI.
-  api("com.github.GTNewHorizons:waila:${versionWaila}:dev") {
+  api("com.github.GTNewHorizons:waila:${libs.versions.waila.get()}:dev") {
     isTransitive = false
   }
 
-  compileOnly("com.github.GTNewHorizons:CraftTweaker:${versionCraftTweaker}:dev") {
+  compileOnly("com.github.GTNewHorizons:CraftTweaker:${libs.versions.craftTweaker.get()}:dev") {
     isTransitive = false
   }
   // Game tests run on the development server only: Horizon-QA, and CraftTweaker for the script adapters
-  gameTestMods("com.github.GTNewHorizons:Horizon-QA:${versionHorizonQA}:dev") {
+  gameTestMods("com.github.GTNewHorizons:Horizon-QA:${libs.versions.horizonqa.get()}:dev") {
     isTransitive = false
   }
-  gameTestMods("com.github.GTNewHorizons:CraftTweaker:${versionCraftTweaker}:dev") {
+  gameTestMods("com.github.GTNewHorizons:CraftTweaker:${libs.versions.craftTweaker.get()}:dev") {
     isTransitive = false
   }
 
   // Soft dependency: every call into Battlegear is guarded by Loader.isModLoaded("battlegear2"), and the
   // interfaces the items expose to it are stripped by @Optional.Interface when the mod is absent.
-  compileOnly("com.github.GTNewHorizons:Battlegear2-for-Backhand:${versionBattlegear}:dev") {
+  compileOnly("com.github.GTNewHorizons:Battlegear2-for-Backhand:${libs.versions.battlegear.get()}:dev") {
     isTransitive = false
   }
   // Present in runClient and runServer so the integration can actually be exercised, but kept off the published
   // metadata because the mod stays optional. Transitive here: it needs Backhand to load at all, which is pinned to a current release.
-  runtimeOnlyNonPublishable("com.github.GTNewHorizons:Battlegear2-for-Backhand:${versionBattlegear}:dev")
-  runtimeOnlyNonPublishable("com.github.GTNewHorizons:Backhand:${versionBackhand}:dev")
+  runtimeOnlyNonPublishable("com.github.GTNewHorizons:Battlegear2-for-Backhand:${libs.versions.battlegear.get()}:dev")
+  runtimeOnlyNonPublishable("com.github.GTNewHorizons:Backhand:${libs.versions.backhand.get()}:dev")
   // Soft dependency for the offhand item: every call is guarded by Loader.isModLoaded("backhand")
-  compileOnly("com.github.GTNewHorizons:Backhand:${versionBackhand}:dev") {
+  compileOnly("com.github.GTNewHorizons:Backhand:${libs.versions.backhand.get()}:dev") {
     isTransitive = false
   }
 
   // Soft dependency, compile only: the API classes must not end up in the published jar, and every call is
   // guarded by Loader.isModLoaded("Thaumcraft"). Not transitive: the dev jar lists the whole Thaumcraft
   // runtime, none of which this build needs to compile against.
-  compileOnly("thaumcraft:Thaumcraft:${versionThaumcraft}:dev") {
+  compileOnly("thaumcraft:Thaumcraft:${libs.versions.thaumcraft.get()}:dev") {
     isTransitive = false
   }
   // Development and testing only, never published: without the full mod in runClient and runServer the guarded
   // branches of TCCompat cannot be exercised at all. Baubles is Thaumcraft's own required dependency.
-  runtimeOnlyNonPublishable("thaumcraft:Thaumcraft:${versionThaumcraft}:dev") {
+  runtimeOnlyNonPublishable("thaumcraft:Thaumcraft:${libs.versions.thaumcraft.get()}:dev") {
     isTransitive = false
   }
-  runtimeOnlyNonPublishable("com.azanor.baubles:Baubles:${versionBaubles}:deobf") {
+  runtimeOnlyNonPublishable("com.azanor.baubles:Baubles:${libs.versions.baubles.get()}:deobf") {
     isTransitive = false
   }
 
   constraints {
     implementation("org.apache.logging.log4j:log4j-api") {
       version {
-        strictly("2.0-beta9-fixed")
+        strictly(libs.versions.log4j.get())
       }
       because("Forge 1.7.10/FML cannot scan modern multi-release Log4j jars during mod discovery")
     }
     implementation("org.apache.logging.log4j:log4j-core") {
       version {
-        strictly("2.0-beta9-fixed")
+        strictly(libs.versions.log4j.get())
       }
       because("Forge 1.7.10/FML cannot scan modern multi-release Log4j jars during mod discovery")
     }
@@ -313,7 +313,7 @@ spotless {
     endWithNewline()
   }
   format("misc") {
-    target("*.md", ".gitattributes", ".gitignore")
+    target("*.md", ".gitattributes", ".gitignore", ".github/**/*.yml", "gradle/libs.versions.toml")
     trimTrailingWhitespace()
     endWithNewline()
   }

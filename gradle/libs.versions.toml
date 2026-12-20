@@ -1,0 +1,26 @@
+[versions]
+gtnhlib = "0.12.21"
+nei = "2.9.35-GTNH"
+waila = "1.20.4"
+craftTweaker = "3.5.0"
+battlegear = "1.7.3-backhand"
+backhand = "1.9.2"
+thaumcraft = "1.7.10-4.2.3.5"
+baubles = "1.0.1.10"
+horizonqa = "0.15.0"
+enviromine = "1.3.148-ESE-0x05"
+sereneSeasons = "1.3.1"
+etFuturum = "2.7.10-GTNH"
+unimixins = "0.3.2"
+log4j = "2.0-beta9-fixed"
+
+[libraries]
+asm = "org.ow2.asm:asm-debug-all:5.2"
+guava = "com.google.guava:guava:33.8.0-jre"
+gson = "com.google.code.gson:gson:2.15.0"
+antlr = "org.antlr:antlr4-runtime:4.13.2"
+
+[plugins]
+ideaExt = { id = "org.jetbrains.gradle.plugin.idea-ext", version = "1.4.1" }
+rfg = { id = "com.gtnewhorizons.retrofuturagradle", version = "2.0.8" }
+spotless = { id = "com.diffplug.spotless", version = "8.12.0" }
