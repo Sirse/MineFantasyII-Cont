@@ -13,17 +13,18 @@ group = "minefantasy.mf2.minefantasy2"
 version = "2.8.15.4"
 
 val mcVersion = "1.7.10"
-val versionNEI = "2.8.102-GTNH"
-val versionWaila = "1.19.32"
-val versionCraftTweaker = "3.4.8"
-val versionBattlegear = "1.6.8-backhand"
-val versionBackhand = "1.8.16"
+val versionGTNHLib = "0.12.21"
+val versionNEI = "2.9.35-GTNH"
+val versionWaila = "1.20.4"
+val versionCraftTweaker = "3.5.0"
+val versionBattlegear = "1.7.3-backhand"
+val versionBackhand = "1.9.2"
 val versionThaumcraft = "1.7.10-4.2.3.5"
 val versionBaubles = "1.0.1.10"
 val versionHorizonQA = "0.15.0"
 val versionEnviroMine = "1.3.148-ESE-0x05"
 val versionSereneSeasons = "1.3.1"
-val versionEtFuturum = "2.6.62-GTNH"
+val versionEtFuturum = "2.7.10-GTNH"
 val climateLibrariesCommit = "f51137614349ec0cfc88a902a7df9e63d568dc58"
 // Mixin runtime (UniMixins), a required dependency: one hook on vanilla's block harvesting. Published on JitPack
 val mixinProvider = "com.github.LegacyModdingMC.UniMixins:unimixins-all-1.7.10:0.3.2:dev"
@@ -163,7 +164,13 @@ dependencies {
   annotationProcessor(mixinProvider)
   implementation(modUtils.enableMixins(mixinProvider, mixinRefMap))
 
-  api("com.github.GTNewHorizons:NotEnoughItems:${versionNEI}:dev")
+  // NEI requires GTNHLib 0.12.12 or newer at launch. Backhand brings an older version.
+  runtimeOnlyNonPublishable("com.github.GTNewHorizons:GTNHLib:${versionGTNHLib}:dev")
+  api("com.github.GTNewHorizons:NotEnoughItems:${versionNEI}:dev") {
+    // NEI ships generated parsers. Forge 1.7.10 cannot scan the Java 11 ANTLR generator.
+    exclude(group = "org.antlr", module = "antlr4")
+  }
+  api("org.antlr:antlr4-runtime:4.13.2")
   // Waila is optional: its provider is loaded only by Waila's IMC callback. Not transitive: it drags in
   // cofh-core from the CurseForge repository, which this build does not declare, and its own older NEI.
   api("com.github.GTNewHorizons:waila:${versionWaila}:dev") {
