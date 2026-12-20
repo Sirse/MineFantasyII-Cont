@@ -2,18 +2,25 @@ package minefantasy.mf2.container;
 
 import static minefantasy.mf2.gametest.Assert.*;
 
+import java.util.UUID;
+
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.world.World;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
+import com.mojang.authlib.GameProfile;
 
+import cpw.mods.fml.common.Loader;
+import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.item.list.CustomToolListMF;
+import xonin.backhand.api.core.BackhandUtils;
 
 /**
  * The reload window of a bow held in hand. It shows the loaded ammunition, but the bow is the truth: whatever happens
@@ -186,6 +193,66 @@ public class ReloadWindowTest {
         window.transferStackInSlot(user, AMMO_SLOT);
         assertEquals("stock still loaded", 0, loaded(weapon));
         assertEquals("unexpected payout", 4, arrowsOf(user));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void offhandWindowSurvivesRestoringTheHotbarButNotReplacingTheBow(GameTestHelper helper) {
+        if (Loader.isModLoaded("backhand")) {
+            ItemStack main = bow(7);
+            ItemStack other = bow(2);
+            ContainerReload[] opened = new ContainerReload[1];
+            FakePlayer player = new FakePlayer(helper.getWorld(), new GameProfile(UUID.randomUUID(), Modders.SMITH)) {
+
+                @Override
+                public void openGui(Object mod, int id, World world, int x, int y, int z) {
+                    assertSame(MineFantasyII.instance, mod);
+                    opened[0] = (ContainerReload) MineFantasyII.proxy.getServerGuiElement(id, this, world, x, y, z);
+                }
+            };
+            player.setCurrentItemOrArmor(0, main);
+            BackhandUtils.setPlayerOffhandItem(player, other);
+            player.inventory.setInventorySlotContents(MAIN, arrows(4));
+            player.setSneaking(true);
+            BackhandUtils.useOffhandItem(player, false, () -> {
+                ItemStack held = player.getHeldItem();
+                held.getItem().onItemRightClick(held, player.worldObj, player);
+            });
+            player.setSneaking(false);
+            ContainerReload window = opened[0];
+            assertNotNull(window);
+            assertSame(main, player.getHeldItem());
+            assertTrue(window.canInteractWith(player));
+            window.slotClick(slotOf(window, player, MAIN), 0, SHIFT, player);
+            assertEquals(6, loaded(other));
+            assertEquals(7, loaded(main));
+            window.slotClick(AMMO_SLOT, 0, PICK, player);
+            assertEquals(6, player.inventory.getItemStack().stackSize);
+            assertEquals(0, loaded(other));
+            window.slotClick(AMMO_SLOT, 0, PICK, player);
+            assertNull(player.inventory.getItemStack());
+            BackhandUtils.setPlayerOffhandItem(player, other.copy());
+            assertFalse(window.canInteractWith(player));
+            window.transferStackInSlot(player, AMMO_SLOT);
+            assertEquals(6, loaded(other));
+            assertEquals(6, loaded(BackhandUtils.getOffhandItem(player)));
+            assertEquals(7, loaded(main));
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void reloadRejectsUnrelatedItemsAndUnknownHands(GameTestHelper helper) {
+        FakePlayer user = holding(helper, new ItemStack(Items.stick));
+        assertNull(MineFantasyII.proxy.getServerGuiElement(1, user, helper.getWorld(), 1, 0, 0));
+        ItemStack weapon = bow(0);
+        user.setCurrentItemOrArmor(0, weapon);
+        assertNull(MineFantasyII.proxy.getServerGuiElement(1, user, helper.getWorld(), 1, 2, 0));
+        ContainerReload window = (ContainerReload) MineFantasyII.proxy
+                .getServerGuiElement(1, user, helper.getWorld(), 1, 0, 0);
+        assertTrue(window.canAccept(arrows(1)));
+        assertFalse(window.canAccept(arrows(0)));
+        assertFalse(window.canAccept(new ItemStack(CustomToolListMF.standard_bolt)));
         helper.succeed();
     }
 }

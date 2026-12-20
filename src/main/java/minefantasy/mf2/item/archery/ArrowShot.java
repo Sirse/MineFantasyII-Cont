@@ -9,9 +9,11 @@ import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
+import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.archery.IArrowHandler;
 import minefantasy.mf2.api.archery.ISpecialBow;
@@ -30,7 +32,7 @@ public final class ArrowShot {
 
     public static boolean held(EntityPlayer user, ItemStack weapon) {
         return weapon != null && weapon.stackSize == 1
-                && !user.isDead
+                && user.isEntityAlive()
                 && !PlayerModeHelper.isSpectator(user)
                 && (user.getHeldItem() == weapon || Offhand.item(user) == weapon);
     }
@@ -38,6 +40,18 @@ public final class ArrowShot {
     public static boolean infinite(EntityPlayer user, ItemStack weapon) {
         return user.capabilities.isCreativeMode
                 || EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, weapon) > 0;
+    }
+
+    public static boolean canUse(World world, EntityPlayer user, ItemStack weapon, Item expected) {
+        return world == user.worldObj && held(user, weapon) && weapon.getItem() == expected;
+    }
+
+    /** Pass the hand to both GUI factories before Backhand restores the selected hotbar slot. */
+    public static boolean startDraw(World world, EntityPlayer user, ItemStack weapon, Item expected) {
+        if (!canUse(world, user, weapon, expected)) return false;
+        if (!user.isSneaking() && !shouldReload(user, weapon)) return true;
+        if (!world.isRemote) user.openGui(MineFantasyII.instance, 1, world, 1, Offhand.item(user) == weapon ? 1 : 0, 0);
+        return false;
     }
 
     public static boolean shouldReload(EntityPlayer user, ItemStack weapon) {

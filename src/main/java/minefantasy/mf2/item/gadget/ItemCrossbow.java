@@ -65,9 +65,7 @@ public class ItemCrossbow extends Item
     }
 
     public static String getUseAction(ItemStack item) {
-        String action = AmmoMechanicsMF.getNBT(item).getString(useTypeNBT);
-
-        return action != null ? action : "null";
+        return item.hasTagCompound() ? item.getTagCompound().getString(useTypeNBT) : "";
     }
 
     public static void setPart(String part, ItemStack item, int id) {
@@ -102,11 +100,7 @@ public class ItemCrossbow extends Item
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer user) {
-        if (user.isSneaking() || ArrowShot.shouldReload(user, item))// OPEN INV
-        {
-            user.openGui(MineFantasyII.instance, 1, user.worldObj, 1, 0, 0);
-            return item;
-        }
+        if (!ArrowShot.startDraw(world, user, item, this)) return item;
         ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(item);
         boolean full = loaded != null && loaded.stackSize >= getAmmoCapacity(item);
         if (loaded == null || user.isSwingInProgress)// RELOAD
@@ -124,7 +118,8 @@ public class ItemCrossbow extends Item
 
     @Override
     public ItemStack onEaten(ItemStack item, World world, EntityPlayer user) {
-        if (world.isRemote || !ArrowShot.held(user, item) || !"reload".equalsIgnoreCase(getUseAction(item)))
+        if (world.isRemote || !ArrowShot.canUse(world, user, item, this)
+                || !"reload".equalsIgnoreCase(getUseAction(item)))
             return item;
         stopUse(item);
         ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(item);
@@ -168,6 +163,7 @@ public class ItemCrossbow extends Item
 
     @Override
     public void onPlayerStoppedUsing(ItemStack item, World world, EntityPlayer user, int time) {
+        if (!ArrowShot.canUse(world, user, item, this)) return;
         boolean firing = "fire".equalsIgnoreCase(getUseAction(item));
         stopUse(item);
         if (!firing) return;

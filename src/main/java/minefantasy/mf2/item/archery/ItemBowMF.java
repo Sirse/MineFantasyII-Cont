@@ -86,6 +86,7 @@ public class ItemBowMF extends ItemBow implements ISpecialBow, IDisplayMFAmmo, I
      */
     @Override
     public void onPlayerStoppedUsing(ItemStack item, World world, EntityPlayer player, int time) {
+        if (!ArrowShot.canUse(world, player, item, this)) return;
         int power = (this.getMaxItemUseDuration(item) - time);
 
         ArrowLooseEvent event = new ArrowLooseEvent(player, item, power);
@@ -137,10 +138,7 @@ public class ItemBowMF extends ItemBow implements ISpecialBow, IDisplayMFAmmo, I
     /// Item is the bow.
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
 
-        if (player.isSneaking() || ArrowShot.shouldReload(player, item)) {
-            reloadBow(item, player);
-            return item;
-        }
+        if (!ArrowShot.startDraw(world, player, item, this)) return item;
         ArrowNockEvent event = new ArrowNockEvent(player, item);
         MinecraftForge.EVENT_BUS.post(event);
         if (event.isCanceled()) {
@@ -148,25 +146,10 @@ public class ItemBowMF extends ItemBow implements ISpecialBow, IDisplayMFAmmo, I
         }
         return item;
 
-        // player.inventory.hasItem(Items.arrow)
     }
 
     public boolean canAccept(ItemStack ammo) {
-        String ammoType = "null";
-        ItemStack weapon = new ItemStack(this);
-        if (ammo != null && ammo.getItem() instanceof IAmmo) {
-            ammoType = ((IAmmo) ammo.getItem()).getAmmoType(ammo);
-        }
-
-        if (weapon != null && weapon.getItem() instanceof IFirearm) {
-            return ((IFirearm) weapon.getItem()).canAcceptAmmo(weapon, ammoType);
-        }
-
-        return ammoType.equalsIgnoreCase("arrow");
-    }
-
-    private void reloadBow(ItemStack item, EntityPlayer player) {
-        player.openGui(MineFantasyII.instance, 1, player.worldObj, 1, 0, 0);
+        return AmmoMechanicsMF.canLoad(new ItemStack(this), ammo);
     }
 
     @Override

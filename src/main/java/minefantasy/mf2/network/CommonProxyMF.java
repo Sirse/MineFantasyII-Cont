@@ -3,6 +3,7 @@ package minefantasy.mf2.network;
 import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSettings;
@@ -47,8 +48,9 @@ public class CommonProxyMF implements IGuiHandler, ISmokeHandler {
 
     @Override
     public Object getServerGuiElement(int ID, EntityPlayer player, World world, int x, int y, int z) {
-        if (ID == 1 && x == 1 && player.getHeldItem() != null) {
-            return new ContainerReload(player.inventory, player.getHeldItem());
+        if (ID == 1 && x == 1) {
+            ItemStack weapon = ContainerReload.weaponFor(player, y);
+            return weapon == null ? null : new ContainerReload(player.inventory, weapon);
         } else if (ID == 0) {
             TileEntity tile = world.getTileEntity(x, y, z);
             if (tile == null) {

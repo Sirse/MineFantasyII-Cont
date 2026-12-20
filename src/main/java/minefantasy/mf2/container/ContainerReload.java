@@ -8,8 +8,9 @@ import net.minecraft.inventory.Slot;
 import net.minecraft.item.ItemStack;
 
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
-import minefantasy.mf2.api.archery.IAmmo;
 import minefantasy.mf2.api.archery.IFirearm;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.integration.Offhand;
 
 public class ContainerReload extends ContainerMF {
 
@@ -21,30 +22,39 @@ public class ContainerReload extends ContainerMF {
      * inventory directly, so it has to be rejected explicitly.
      */
     private final int weaponHotbarIndex;
+    private final boolean offhand;
+
+    /** Backhand selects its extra slot only during the click. Both GUI factories need the original hand. */
+    public static ItemStack weaponFor(EntityPlayer player, int hand) {
+        ItemStack weapon = hand == 1 ? Offhand.item(player) : hand == 0 ? player.getHeldItem() : null;
+        return weapon != null && weapon.stackSize == 1
+                && weapon.getItem() instanceof IFirearm
+                && player.isEntityAlive()
+                && !PlayerModeHelper.isSpectator(player) ? weapon : null;
+    }
+
     /** Inside a click, including the retries a shift-click makes of itself. */
     private boolean clicking;
 
     public ContainerReload(InventoryPlayer playerInventory, ItemStack weapon) {
         this.owner = playerInventory;
         this.weapon = weapon;
-        this.weaponHotbarIndex = playerInventory.currentItem;
+        this.offhand = weapon != null && Offhand.item(playerInventory.player) == weapon;
+        this.weaponHotbarIndex = offhand ? -1 : playerInventory.currentItem;
         this.weaponInv = new InventoryBasic("reload", false, 1);
         weaponInv.setInventorySlotContents(0, AmmoMechanicsMF.getAmmo(weapon));
 
         addSlotToContainer(new SlotReload(this, weaponInv, 0, 79, 11));
 
         addPlayerMainInventory(playerInventory, 0, 66);
-        addPlayerHotbarExcept(playerInventory, 0, 124, playerInventory.currentItem);
+        addPlayerHotbarExcept(playerInventory, 0, 124, weaponHotbarIndex);
     }
 
     @Override
     public boolean canInteractWith(EntityPlayer player) {
-        if (player.inventory != owner || owner.currentItem != weaponHotbarIndex
-                || player.isDead
-                || weapon == null
-                || weapon.stackSize != 1)
-            return false;
-        ItemStack held = player.getCurrentEquippedItem();
+        if (player.inventory != owner || (!offhand && owner.currentItem != weaponHotbarIndex)) return false;
+        ItemStack held = weaponFor(player, offhand ? 1 : 0);
+        if (held == null) return false;
         // Client inventory sync can replace the stack. The server must still own the exact object being edited.
         return held == weapon || (player.worldObj.isRemote && ItemStack.areItemStacksEqual(held, weapon));
     }
@@ -54,7 +64,8 @@ public class ContainerReload extends ContainerMF {
         // Mode 2 swaps with a hotbar slot through InventoryPlayer directly, bypassing the slot list. Letting it hit
         // the open weapon moves a copy of it into the inventory while this container keeps editing the original,
         // which duplicates the loaded ammo.
-        if (!canInteractWith(player) || (modifier == 2 && mouseButton == weaponHotbarIndex)) {
+        if (!canInteractWith(player)
+                || (modifier == 2 && (mouseButton == weaponHotbarIndex || mouseButton < 0 || mouseButton >= 9))) {
             return null;
         }
         // A shift-click repeats itself through retrySlotClick; only the outer click reads the weapon, or the inner one
@@ -91,7 +102,7 @@ public class ContainerReload extends ContainerMF {
 
     @Override
     public void detectAndSendChanges() {
-        showLoaded();
+        if (!clicking) showLoaded();
         super.detectAndSendChanges();
     }
 
@@ -136,14 +147,7 @@ public class ContainerReload extends ContainerMF {
     }
 
     public boolean canAccept(ItemStack ammo) {
-        if (ammo != null && ammo.getItem() instanceof IAmmo) {
-            String ammoType = ((IAmmo) ammo.getItem()).getAmmoType(ammo);
-            if (weapon != null && weapon.getItem() instanceof IFirearm) {
-                return ((IFirearm) weapon.getItem()).canAcceptAmmo(weapon, ammoType);
-            }
-            return ammoType.equalsIgnoreCase("arrow");
-        }
-        return false;
+        return AmmoMechanicsMF.canLoad(weapon, ammo);
     }
 
     private static class SlotReload extends Slot {

@@ -58,6 +58,18 @@ public class AmmoMechanicsMF {
         handlers.add(handler);
     }
 
+    /** Shared by the reload window and ammunition boxes. */
+    public static boolean canLoad(ItemStack weapon, ItemStack ammo) {
+        if (weapon == null || weapon.stackSize != 1
+                || !(weapon.getItem() instanceof IFirearm)
+                || ammo == null
+                || ammo.stackSize <= 0
+                || !(ammo.getItem() instanceof IAmmo))
+            return false;
+        String type = ((IAmmo) ammo.getItem()).getAmmoType(ammo);
+        return type != null && ((IFirearm) weapon.getItem()).canAcceptAmmo(weapon, type);
+    }
+
     public static void putAmmoOnFirearm(ItemStack weapon, ItemStack ammo) {
         putAmmoOnFirearm(weapon, ammo, false);
     }

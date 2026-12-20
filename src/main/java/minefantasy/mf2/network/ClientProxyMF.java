@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.PlayerControllerMP;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldSettings;
@@ -35,6 +36,7 @@ import minefantasy.mf2.client.render.CogworkRenderEvents;
 import minefantasy.mf2.client.render.block.*;
 import minefantasy.mf2.client.render.block.component.TileEntityComponentRenderer;
 import minefantasy.mf2.client.render.mob.*;
+import minefantasy.mf2.container.ContainerReload;
 import minefantasy.mf2.entity.*;
 import minefantasy.mf2.entity.mob.EntityDragon;
 import minefantasy.mf2.entity.mob.EntityHound;
@@ -251,8 +253,9 @@ public class ClientProxyMF extends CommonProxyMF {
                 }
                 return new GuiKnowledge(player);
             }
-            if (x == 1 && player.getHeldItem() != null) {
-                return new GuiReload(player.inventory, player.getHeldItem());
+            if (x == 1) {
+                ItemStack weapon = ContainerReload.weaponFor(player, y);
+                return weapon == null ? null : new GuiReload(player.inventory, weapon);
             }
         }
         return null;

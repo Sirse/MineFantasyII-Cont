@@ -79,8 +79,7 @@ public class TileEntityAmmoBox extends TileEntityWoodDecor implements IBasicMetr
     }
 
     private boolean loadGun(ItemStack held) {
-        IFirearm gun = (IFirearm) held.getItem();
-        if (!gun.canAcceptAmmo(held, getAmmoClass())) return false;
+        if (!AmmoMechanicsMF.canLoad(held, ammo)) return false;
         ItemStack loaded = AmmoMechanicsMF.getAmmo(held);
         int amount = Math.min(stock, SafeStacks.room(loaded, ammo, ammo.getMaxStackSize()));
         if (amount <= 0) return false;
@@ -186,13 +185,6 @@ public class TileEntityAmmoBox extends TileEntityWoodDecor implements IBasicMetr
             return ammo.getDisplayName() + " x" + stock;
         }
         return "";
-    }
-
-    private String getAmmoClass() {
-        if (ammo != null && ammo.getItem() instanceof IAmmo) {
-            return ((IAmmo) ammo.getItem()).getAmmoType(ammo);
-        }
-        return "null";
     }
 
     public byte getStorageType() {
