@@ -62,7 +62,7 @@ public class WorldGenStructures {
         for (int x1 = 0; x1 < 16; x1++) {
             for (int z1 = 0; z1 < 16; z1++) {
                 if (forge.generate(world, seed, x + x1, 0, z + z1)) {
-                    MFLogUtil.logDebug("Placed Ancient Forge at " + x + x1 + " " + z + z1);
+                    MFLogUtil.logDebug("Placed Ancient Forge at " + (x + x1) + " " + (z + z1));
                     return;
                 }
             }
@@ -78,7 +78,7 @@ public class WorldGenStructures {
             for (int z1 = 0; z1 < 16; z1++) {
                 if (stronghold.generate(world, seed, x + x1, 0, z + z1)) {
                     ++strongholdCount;
-                    MFLogUtil.logDebug("Placed Dwarven Stronghold in wall at " + x + x1 + " " + z + z1);
+                    MFLogUtil.logDebug("Placed Dwarven Stronghold in wall at " + (x + x1) + " " + (z + z1));
                     MFLogUtil.log(
                             "Gen: " + strongholdCount
                                     + " Strongholds in "
@@ -95,7 +95,7 @@ public class WorldGenStructures {
         int z1 = seed.nextInt(16);
         if (stronghold.generate(world, seed, x + x1, 0, z + z1)) {
             ++strongholdCount;
-            MFLogUtil.logDebug("Placed Dwarven Stronghold on ground at " + x + x1 + " " + z + z1);
+            MFLogUtil.logDebug("Placed Dwarven Stronghold on ground at " + (x + x1) + " " + (z + z1));
             MFLogUtil.log(
                     "Gen: " + strongholdCount
                             + " Strongholds in "
@@ -120,7 +120,7 @@ public class WorldGenStructures {
             for (int x1 = 0; x1 < 16; x1++) {
                 {
                     if (ruin.generate(world, seed, x + x1, 0, spawnZ)) {
-                        MFLogUtil.logDebug("Placed Ancient Alter at " + x + x1 + " " + spawnZ);
+                        MFLogUtil.logDebug("Placed Ancient Alter at " + (x + x1) + " " + spawnZ);
                         return;
                     }
                 }
