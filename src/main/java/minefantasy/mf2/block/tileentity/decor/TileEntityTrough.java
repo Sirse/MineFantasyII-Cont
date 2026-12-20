@@ -31,11 +31,7 @@ public class TileEntityTrough extends TileEntityWoodDecor implements IQuenchBloc
     @Override
     public float quench() {
         if (fill > 0) {
-            if (!worldObj.isRemote) {
-                store(stored() - PER_UNIT);
-            } else {
-                --fill;
-            }
+            if (!worldObj.isRemote) store(stored() - PER_UNIT);
             return 0F;
         }
         return -1F;

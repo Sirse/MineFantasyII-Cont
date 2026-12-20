@@ -4,17 +4,26 @@ import net.minecraft.block.material.Material;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
+import net.minecraft.inventory.IInventory;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.MovingObjectPosition;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidHandler;
 
+import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.FluidContainers;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.SafeStacks;
+import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
+import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.mechanics.ProtectionHelper;
+import minefantasy.mf2.mechanics.QuenchFlare;
 
 public class TongsHelper {
 
@@ -22,24 +31,105 @@ public class TongsHelper {
      * Determines if an item is held
      */
     public static boolean hasHeldItem(ItemStack tongs) {
-        NBTTagCompound nbt = getNBT(tongs);
-
-        return nbt.hasKey("Held") && nbt.getBoolean("Held");
+        return tongs != null && tongs.hasTagCompound() && tongs.getTagCompound().getBoolean("Held");
     }
 
-    /**
-     * Empties the item
-     *
-     * @return
-     */
-    public static ItemStack clearHeldItem(ItemStack tongs, EntityLivingBase user) {
-        if (!user.worldObj.isRemote) {
-            NBTTagCompound nbt = getNBT(tongs);
-            nbt.setBoolean("Held", false);
-        }
-        tongs.damageItem(1, user);
+    private static void forget(ItemStack tongs) {
+        NBTTagCompound nbt = getNBT(tongs);
+        nbt.removeTag("Saved");
+        nbt.removeTag("Held");
+    }
 
+    public static ItemStack clearHeldItem(ItemStack tongs, EntityLivingBase user) {
+        if (!user.worldObj.isRemote && hasHeldItem(tongs)) {
+            forget(tongs);
+            tongs.damageItem(1, user);
+        }
         return tongs;
+    }
+
+    /** Take a hot output or put the entire held stack in the first eligible empty input. */
+    public static boolean transfer(EntityPlayer player, IInventory station, int output, int inputs) {
+        ItemStack tongs = player.getHeldItem();
+        if (tongs == null || tongs.stackSize != 1 || PlayerModeHelper.isSpectator(player)) return false;
+        boolean putting = hasHeldItem(tongs);
+        ItemStack stack = putting ? getHeldItem(tongs) : station.getStackInSlot(output);
+        if (stack == null || stack.stackSize <= 0
+                || stack.stackSize > SafeStacks.room(null, stack, station.getInventoryStackLimit()))
+            return false;
+        if (!putting) {
+            if (stack.getItem() != ComponentListMF.hotItem || !isHotItem(stack)) return false;
+            if (!player.worldObj.isRemote) {
+                station.setInventorySlotContents(output, null);
+                store(tongs, stack);
+            }
+            return true;
+        }
+        for (int slot = 0; slot < inputs; slot++) {
+            if (station.getStackInSlot(slot) != null || !station.isItemValidForSlot(slot, stack)) continue;
+            if (!player.worldObj.isRemote) {
+                clearHeldItem(tongs, player);
+                station.setInventorySlotContents(slot, stack);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Server-side quench, whether held directly or with tongs. Check edit rights with the tool in hand. */
+    public static ItemStack quench(EntityPlayer player, ItemStack item, ItemStack held, MovingObjectPosition at) {
+        World world = player.worldObj;
+        if (world.isRemote || held == null || held.stackSize <= 0) return null;
+        if (Heatable.getItem(held) == null) return null;
+        Quench.Source source = beginQuench(player, item, at);
+        if (source == null) return null;
+        int x = at.blockX, y = at.blockY, z = at.blockZ;
+        if (QuenchFlare.flares(held, source)) QuenchFlare.flare(world, x, y, z, player);
+        ItemStack cooled = Quench.cool(held, source, player, world.rand);
+        if (cooled == null) return null;
+        cooled.stackSize = held.stackSize;
+        quenchEffects(player, at);
+        return cooled;
+    }
+
+    public static Quench.Source beginQuench(EntityPlayer player, ItemStack item, MovingObjectPosition at) {
+        World world = player.worldObj;
+        if (world.isRemote || at == null
+                || at.typeOfHit != MovingObjectPosition.MovingObjectType.BLOCK
+                || PlayerModeHelper.isSpectator(player))
+            return null;
+        int x = at.blockX, y = at.blockY, z = at.blockZ;
+        if (!world.canMineBlock(player, x, y, z) || !player.canPlayerEdit(x, y, z, at.sideHit, item)) return null;
+        return findQuench(world, x, y, z, player);
+    }
+
+    public static void quenchEffects(EntityPlayer player, MovingObjectPosition at) {
+        World world = player.worldObj;
+        int x = at.blockX, y = at.blockY, z = at.blockZ;
+        Sounds.quench(player);
+        for (int a = 0; a < 5; a++) {
+            world.spawnParticle("largesmoke", x + 0.5F, y + 1, z + 0.5F, 0, 0.065F, 0);
+        }
+    }
+
+    /** The paid quench result stays in the tongs if the world rejects the drop. */
+    public static void release(ItemStack tongs, EntityPlayer player, ItemStack result, MovingObjectPosition at) {
+        World world = player.worldObj;
+        if (world.isRemote || !hasHeldItem(tongs) || result == null || result.stackSize <= 0) return;
+        forget(tongs);
+        boolean accepted = false;
+        try {
+            if (at != null && world.isAirBlock(at.blockX, at.blockY + 1, at.blockZ)) {
+                accepted = Drops.tryStill(world, at.blockX + 0.5, at.blockY + 1, at.blockZ + 0.5, result.copy(), 20);
+            } else if (player.captureDrops) {
+                accepted = player.entityDropItem(result.copy(), 0) != null;
+            } else {
+                accepted = Drops.trySpawn(world, player.posX, player.posY, player.posZ, result.copy(), 10);
+            }
+        } finally {
+            if (!accepted) store(tongs, result);
+        }
+        if (accepted) tongs.damageItem(1, player);
     }
 
     /**
@@ -49,13 +139,17 @@ public class TongsHelper {
         if (item == null || item.getItem() == null || !isHotItem(item) || item.getItem() instanceof ItemBlock) {
             return false;
         }
+        if (hasHeldItem(tongs)) return false;
+        store(tongs, item);
+        return true;
+    }
+
+    private static void store(ItemStack tongs, ItemStack item) {
         NBTTagCompound nbt = getNBT(tongs);
         nbt.setBoolean("Held", true);
         NBTTagCompound save = new NBTTagCompound();
         item.writeToNBT(save);
         nbt.setTag("Saved", save);
-
-        return true;
     }
 
     /**
@@ -82,39 +176,16 @@ public class TongsHelper {
      * Gets the item picked up
      */
     public static ItemStack getHeldItem(ItemStack tongs) {
-        NBTTagCompound nbt = getNBT(tongs);
-        if (nbt.hasKey("Held")) {
-            if (nbt.getBoolean("Held")) {
-                if (nbt.hasKey("Saved")) {
-                    NBTTagCompound save = nbt.getCompoundTag("Saved");
-                    return ItemStack.loadItemStackFromNBT(save);
-                }
-            }
-        }
-        return null;
+        if (!hasHeldItem(tongs)) return null;
+        return ItemStack.loadItemStackFromNBT(tongs.getTagCompound().getCompoundTag("Saved"));
     }
 
-    /**
-     * Gets the item held from tongs
-     *
-     * @param tongs the itemstack used
-     */
+    /** @deprecated Use {@link #getHeldItem(ItemStack)}. */
+    @Deprecated
     public static ItemStack getHeldItemTongs(ItemStack tongs) {
-        NBTTagCompound nbt = getNBT(tongs);
-        if (nbt.hasKey("Held")) {
-            if (nbt.getBoolean("Held")) {
-                if (nbt.hasKey("Saved")) {
-                    NBTTagCompound save = nbt.getCompoundTag("Saved");
-                    return ItemStack.loadItemStackFromNBT(save);
-                }
-            }
-        }
-        return null;
+        return getHeldItem(tongs);
     }
 
-    /**
-     * Used for getting the NBT for itemstacks, if none exists; it creates one
-     */
     public static NBTTagCompound getNBT(ItemStack item) {
         if (!item.hasTagCompound()) {
             item.setTagCompound(new NBTTagCompound());
@@ -176,10 +247,9 @@ public class TongsHelper {
         if (medium == null || offered.amount < QUENCH_FLUID) {
             return null;
         }
-        if (!world.isRemote) {
-            tank.drain(ForgeDirection.UNKNOWN, new FluidStack(offered.getFluid(), QUENCH_FLUID), true);
-        }
-        return medium;
+        FluidStack wanted = offered.copy();
+        wanted.amount = QUENCH_FLUID;
+        return world.isRemote || FluidContainers.drainExact(tank, ForgeDirection.UNKNOWN, wanted) ? medium : null;
     }
 
     /**
@@ -188,7 +258,7 @@ public class TongsHelper {
      * water the player may draw; only the server takes it.
      */
     public static boolean drawWater(World world, int x, int y, int z, int amount, EntityPlayer player) {
-        if (!ProtectionHelper.canInteract(player, world, x, y, z)) {
+        if (amount <= 0 || !ProtectionHelper.canInteract(player, world, x, y, z)) {
             return false;
         }
         if (takeTankWater(world, x, y, z, amount)) {
@@ -208,14 +278,11 @@ public class TongsHelper {
             return false;
         }
         FluidStack wanted = new FluidStack(FluidRegistry.WATER, amount);
-        FluidStack offered = tank.drain(ForgeDirection.UNKNOWN, wanted, false);
-        if (offered == null || offered.getFluid() != FluidRegistry.WATER || offered.amount < amount) {
+        FluidStack offered = tank.drain(ForgeDirection.UNKNOWN, wanted.copy(), false);
+        if (offered == null || !wanted.isFluidEqual(offered) || offered.amount < amount) {
             return false;
         }
-        if (!world.isRemote) {
-            tank.drain(ForgeDirection.UNKNOWN, wanted, true);
-        }
-        return true;
+        return world.isRemote || FluidContainers.drainExact(tank, ForgeDirection.UNKNOWN, wanted);
     }
 
     private static void lowerCauldron(World world, int x, int y, int z) {

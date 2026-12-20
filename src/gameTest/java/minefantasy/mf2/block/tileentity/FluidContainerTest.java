@@ -7,6 +7,7 @@ import static minefantasy.mf2.gametest.TestItems.*;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.ForgeDirection;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.IFluidContainerItem;
@@ -58,6 +59,39 @@ public class FluidContainerTest {
     }
 
     // region kitchen bench
+
+    @GameTest
+    public static void handAndPipeShareTheSameWashWater(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityKitchenBench bench = place(new TileEntityKitchenBench());
+            world().setTileEntity(bench.xCoord, bench.yCoord, bench.zCoord, bench);
+            bench.dirtyProgress = 80F;
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            ForgeDirection side = ForgeDirection.UNKNOWN;
+            smith.setCurrentItemOrArmor(0, tank(375));
+            world().getChunkFromBlockCoords(bench.xCoord, bench.zCoord).isModified = false;
+            bench.interact(smith);
+            assertTrue(world().getChunkFromBlockCoords(bench.xCoord, bench.zCoord).isModified);
+            assertEquals(0, water(smith.getHeldItem()));
+            assertEquals(125, bench.getTankInfo(side)[0].fluid.amount);
+            assertEquals(75, bench.fill(side, new FluidStack(FluidRegistry.WATER, 75), true));
+            smith.setCurrentItemOrArmor(0, tank(49));
+            bench.interact(smith);
+            assertEquals(49, water(smith.getHeldItem()));
+            assertEquals(200, bench.getTankInfo(side)[0].fluid.amount);
+            smith.setCurrentItemOrArmor(0, tank(60));
+            bench.interact(smith);
+            assertEquals(10, water(smith.getHeldItem()));
+            assertEquals(0F, bench.dirtyProgress, 0F);
+            assertNull(bench.getTankInfo(side)[0].fluid);
+            bench.interact(smith);
+            assertEquals(10, water(smith.getHeldItem()));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
 
     @GameTest
     public static void aTankGivesTheBenchWhatCleansIt(GameTestHelper helper) throws Exception {

@@ -12,7 +12,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.heating.TongsHelper;
 import minefantasy.mf2.api.helpers.Drops;
-import minefantasy.mf2.api.helpers.Sounds;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.item.list.ComponentListMF;
 
 public class ItemFilledMould extends ItemComponentMF {
@@ -41,7 +41,8 @@ public class ItemFilledMould extends ItemComponentMF {
     }
 
     public ItemStack getHeldItem(ItemStack item) {
-        NBTTagCompound nbt = getOrCreateNBT(item);
+        if (!item.hasTagCompound()) return null;
+        NBTTagCompound nbt = item.getTagCompound();
         if (nbt.hasKey(itemNBT)) {
             return ItemStack.loadItemStackFromNBT(nbt.getCompoundTag(itemNBT));
         }
@@ -59,49 +60,27 @@ public class ItemFilledMould extends ItemComponentMF {
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
-        MovingObjectPosition movingobjectposition = this.getMovingObjectPositionFromPlayer(world, player, true);
-
-        if (movingobjectposition == null) {
-            return item;
-        } else {
-            if (movingobjectposition.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-                int i = movingobjectposition.blockX;
-                int j = movingobjectposition.blockY;
-                int k = movingobjectposition.blockZ;
-
-                if (!world.canMineBlock(player, i, j, k)) {
-                    return item;
-                }
-
-                if (!player.canPlayerEdit(i, j, k, movingobjectposition.sideHit, item)) {
-                    return item;
-                }
-
-                ItemStack drop = getHeldItem(item);
-
-                if (drop != null && TongsHelper.findQuench(world, i, j, k, player) != null) {
-                    Sounds.quench(player);
-
-                    for (int a = 0; a < 5; a++) {
-                        world.spawnParticle("largesmoke", i + 0.5F, j + 1, k + 0.5F, 0, 0.065F, 0);
-                    }
-
-                    if (!world.isRemote) {
-                        ItemStack mould = new ItemStack(ComponentListMF.ingot_mould);
-                        if (!world.getBlock(i, j + 1, k).getMaterial().isSolid()) {
-                            Drops.still(world, i + 0.5, j + 1.5, k + 0.5, drop, 20);
-                            Drops.still(world, i + 0.5, j + 1.5, k + 0.5, mould, 20);
-                        } else {
-                            Drops.toPlayer(player, drop);
-                            Drops.toPlayer(player, mould);
-                        }
-                    }
-
-                    --item.stackSize;
-                }
-            }
-
-            return item;
-        }
+        if (world.isRemote || item.stackSize <= 0) return item;
+        ItemStack metal = getHeldItem(item);
+        if (metal == null || metal.stackSize <= 0 || metal.stackSize > SafeStacks.room(null, metal, 64)) return item;
+        ItemStack mould = new ItemStack(ComponentListMF.ingot_mould);
+        // Keep room for both results if Forge rejects both entities. The last mould frees the hand.
+        int metalSlot = item.stackSize == 1 ? player.inventory.currentItem : Drops.roomFor(player, metal, -1);
+        int mouldSlot = Drops.roomFor(player, mould, metalSlot);
+        if (metalSlot < 0 || mouldSlot < 0) return item;
+        MovingObjectPosition at = getMovingObjectPositionFromPlayer(world, player, true);
+        if (TongsHelper.beginQuench(player, item, at) == null) return item;
+        --item.stackSize;
+        TongsHelper.quenchEffects(player, at);
+        boolean above = !world.getBlock(at.blockX, at.blockY + 1, at.blockZ).getMaterial().isSolid();
+        double x = above ? at.blockX + 0.5 : player.posX;
+        double y = above ? at.blockY + 1.5 : player.posY;
+        double z = above ? at.blockZ + 0.5 : player.posZ;
+        int delay = above ? 20 : 0;
+        boolean dropped = Drops.tryStill(world, x, y, z, metal.copy(), delay);
+        if (!dropped && item.stackSize > 0) Drops.restoreToSlot(player, metalSlot, metal);
+        if (!Drops.tryStill(world, x, y, z, mould.copy(), delay)) Drops.restoreToSlot(player, mouldSlot, mould);
+        return !dropped && item.stackSize == 0 ? metal : item;
     }
+
 }

@@ -27,16 +27,12 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
-import minefantasy.mf2.api.heating.Quench;
 import minefantasy.mf2.api.heating.TongsHelper;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
-import minefantasy.mf2.api.helpers.Drops;
-import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.tier.IToolMaterial;
 import minefantasy.mf2.api.tool.ISmithTongs;
 import minefantasy.mf2.item.heatable.ItemHeated;
 import minefantasy.mf2.item.list.CreativeTabMF;
-import minefantasy.mf2.mechanics.QuenchFlare;
 
 /**
  * @author Anonymous Productions
@@ -98,66 +94,20 @@ public class ItemTongs extends ItemTool implements IToolMaterial, ISmithTongs {
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
+        if (world.isRemote) return item;
         ItemStack held = TongsHelper.getHeldItem(item);
         if (held == null || held.stackSize <= 0) return item;
-        if (!world.isRemote) ItemHeated.unwrapIfCold(held);
+        ItemHeated.unwrapIfCold(held);
         if (!TongsHelper.isCoolableItem(held)) {
-            if (!world.isRemote) {
-                player.entityDropItem(held.copy(), 0);
-                TongsHelper.clearHeldItem(item, player);
-            }
+            TongsHelper.release(item, player, held, null);
             return item;
         }
-        MovingObjectPosition movingobjectposition = this.getMovingObjectPositionFromPlayer(world, player, true);
 
-        if (movingobjectposition == null) {
-            return item;
-        } else {
-            if (movingobjectposition.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-                int i = movingobjectposition.blockX;
-                int j = movingobjectposition.blockY;
-                int k = movingobjectposition.blockZ;
-
-                if (!world.canMineBlock(player, i, j, k)) {
-                    return item;
-                }
-
-                if (!player.canPlayerEdit(i, j, k, movingobjectposition.sideHit, item)) {
-                    return item;
-                }
-
-                Quench.Source source = TongsHelper.findQuench(world, i, j, k, player);
-
-                if (source != null) {
-                    ItemStack drop = held.copy(), cooled = drop;
-
-                    if (TongsHelper.isCoolableItem(drop)) {
-                        if (QuenchFlare.flares(drop, source)) {
-                            QuenchFlare.flare(world, i, j, k, player);
-                        }
-                        cooled = Quench.cool(drop, source, player, world.rand);
-                        cooled.stackSize = drop.stackSize;
-
-                        Sounds.quench(player);
-
-                        for (int a = 0; a < 5; a++) {
-                            world.spawnParticle("largesmoke", i + 0.5F, j + 1, k + 0.5F, 0, 0.065F, 0);
-                        }
-                    }
-                    if (cooled != null && !world.isRemote) {
-                        if (world.isAirBlock(i, j + 1, k)) {
-                            Drops.still(world, i + 0.5, j + 1, k + 0.5, cooled, 20);
-                        } else {
-                            player.entityDropItem(cooled, 0);
-                        }
-                    }
-
-                    return TongsHelper.clearHeldItem(item, player);
-                }
-            }
-
-            return item;
-        }
+        MovingObjectPosition at = getMovingObjectPositionFromPlayer(world, player, true);
+        ItemStack cooled = TongsHelper.quench(player, item, held, at);
+        if (cooled == null) return item;
+        TongsHelper.release(item, player, cooled, at);
+        return item;
     }
 
     @Override

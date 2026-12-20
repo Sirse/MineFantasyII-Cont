@@ -25,12 +25,9 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.heating.AmbientTemperature;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
-import minefantasy.mf2.api.heating.Quench;
 import minefantasy.mf2.api.heating.TongsHelper;
 import minefantasy.mf2.api.helpers.GuiHelper;
-import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.item.list.ComponentListMF;
-import minefantasy.mf2.mechanics.QuenchFlare;
 import minefantasy.mf2.util.MFLogUtil;
 
 public class ItemHeated extends Item implements IHotItem {
@@ -254,48 +251,12 @@ public class ItemHeated extends Item implements IHotItem {
     }
 
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
-        if (!world.isRemote && unwrapIfCold(item)) return item;
-        if (!isHot(item)) return item;
-        MovingObjectPosition movingobjectposition = this.getMovingObjectPositionFromPlayer(world, player, true);
-
-        if (movingobjectposition == null) {
-            return item;
-        } else {
-            if (movingobjectposition.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK) {
-                int i = movingobjectposition.blockX;
-                int j = movingobjectposition.blockY;
-                int k = movingobjectposition.blockZ;
-
-                if (!world.canMineBlock(player, i, j, k)) {
-                    return item;
-                }
-
-                if (!player.canPlayerEdit(i, j, k, movingobjectposition.sideHit, item)) {
-                    return item;
-                }
-                Quench.Source source = TongsHelper.findQuench(world, i, j, k, player);
-
-                if (source != null) {
-                    Sounds.quench(player);
-                    for (int a = 0; a < 5; a++) {
-                        world.spawnParticle("largesmoke", i + 0.5F, j + 1, k + 0.5F, 0, 0.065F, 0);
-                    }
-
-                    if (QuenchFlare.flares(item, source)) {
-                        QuenchFlare.flare(world, i, j, k, player);
-                    }
-                    ItemStack drop = Quench.cool(item, source, player, world.rand);
-                    if (drop == null) {
-                        return item;
-                    }
-                    drop.stackSize = item.stackSize;
-                    item.stackSize = 0;
-                    return drop;
-                }
-            }
-
-            return item;
-        }
+        if (world.isRemote || item.stackSize <= 0 || unwrapIfCold(item) || !isHot(item)) return item;
+        MovingObjectPosition at = getMovingObjectPositionFromPlayer(world, player, true);
+        ItemStack cooled = TongsHelper.quench(player, item, item, at);
+        if (cooled == null) return item;
+        item.stackSize = 0;
+        return cooled;
     }
 
     public int getColorFromItemStack(ItemStack item, int renderPass) {
