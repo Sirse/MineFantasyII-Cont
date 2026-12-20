@@ -5,6 +5,7 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.ForgeDirection;
 
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.refine.IBellowsUseable;
@@ -24,11 +25,9 @@ public class TileEntityBellows extends TileEntityShown {
     }
 
     public void interact(EntityLivingBase entity, float powerLevel) {
-        int x = xCoord;
-        int y = yCoord;
-        int z = zCoord;
-        IBellowsUseable forge = getFacingForge();
+        if (PlayerModeHelper.isSpectator(entity) || !Float.isFinite(powerLevel) || powerLevel <= 0) return;
         if (press < 10) {
+            IBellowsUseable forge = getFacingForge();
             if (entity instanceof EntityPlayer) {
                 ((EntityPlayer) entity).playSound("minefantasy2:block.bellows", 1, 1);
             } else if (!worldObj.isRemote) {
@@ -38,7 +37,10 @@ public class TileEntityBellows extends TileEntityShown {
             if (forge != null) {
                 forge.onUsedWithBellows(powerLevel);
             }
-            sendPacketToClients();
+            if (!worldObj.isRemote) {
+                markDirty();
+                sendPacketToClients();
+            }
         }
     }
 
@@ -46,8 +48,10 @@ public class TileEntityBellows extends TileEntityShown {
     public void updateEntity() {
         super.updateEntity();
         prevPress = press;
-        if (press > 0) press -= 2;
-        if (press < 0) press = 0;
+        if (press > 0) {
+            press = Math.max(0, press - 2);
+            if (!worldObj.isRemote) worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
+        }
     }
 
     /** The press starts: it goes out once, then runs down on its own on every side. */
@@ -60,7 +64,7 @@ public class TileEntityBellows extends TileEntityShown {
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         direction = nbt.getInteger("direction");
-        press = nbt.getInteger("press");
+        press = Math.max(0, Math.min(50, nbt.getInteger("press")));
         prevPress = press;
     }
 
@@ -92,6 +96,7 @@ public class TileEntityBellows extends TileEntityShown {
         int y2 = yCoord + dir.offsetY;
         int z2 = zCoord + dir.offsetZ;
 
+        if (!worldObj.blockExists(x2, y2, z2)) return null;
         IBellowsUseable tile = Tiles.get(worldObj, x2, y2, z2, IBellowsUseable.class);
         if (tile != null) return tile;
 
@@ -108,11 +113,12 @@ public class TileEntityBellows extends TileEntityShown {
         int y2 = yCoord + (dir.offsetY * 2);
         int z2 = zCoord + (dir.offsetZ * 2);
 
+        if (!worldObj.blockExists(x2, y2, z2)) return null;
         return Tiles.get(worldObj, x2, y2, z2, IBellowsUseable.class);
     }
 
     @Override
     public void show(NBTTagCompound state) {
-        press = Math.max(0, (int) state.getFloat("Press"));
+        press = Math.max(0, Math.min(50, (int) state.getFloat("Press")));
     }
 }

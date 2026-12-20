@@ -284,6 +284,128 @@ public class FurnaceIdleTest {
         helper.succeed();
     }
 
+    @GameTest(template = Templates.BIG_FURNACE)
+    public static void specialFurnaceRechecksInputsAndTaggedOutputSpace(GameTestHelper helper) {
+        TileEntityBigFurnace heater = Templates.heater(helper);
+        heater.fuel = 100;
+        heater.heat = heater.maxHeat = 600F;
+        heater.updateEntity();
+        TileEntityBigFurnace original = Templates.furnace(helper);
+        TileEntityBigFurnace furnace = new TileEntityBigFurnace() {
+
+            @Override
+            public int getMaxTime() {
+                return 1;
+            }
+
+            @Override
+            public ItemStack getSpecialResult() {
+                return inv[0] == null ? null : new ItemStack(Items.iron_ingot, 2).setStackDisplayName("batch");
+            }
+        };
+        helper.getWorld().setTileEntity(original.xCoord, original.yCoord, original.zCoord, furnace);
+        try {
+            furnace.setInventorySlotContents(0, new ItemStack(Items.coal));
+            furnace.setInventorySlotContents(4, new ItemStack(Items.iron_ingot, 60));
+            for (int i = 5; i < 8; i++) furnace.setInventorySlotContents(i, new ItemStack(Items.stick, 64));
+            tick(furnace, 2);
+            assertEquals(0, furnace.progress);
+            assertEquals(60, furnace.getStackInSlot(4).stackSize);
+            furnace.setInventorySlotContents(5, null);
+            furnace.updateEntity();
+            assertTrue(furnace.progress > 0);
+            furnace.setInventorySlotContents(0, new ItemStack(Items.gold_ingot));
+            furnace.updateEntity();
+            assertNull(furnace.getStackInSlot(5));
+            assertSame(Items.gold_ingot, furnace.getStackInSlot(0).getItem());
+            furnace.updateEntity();
+            assertNull(furnace.getStackInSlot(0));
+            assertEquals(2, furnace.getStackInSlot(5).stackSize);
+            assertEquals("batch", furnace.getStackInSlot(5).getDisplayName());
+        } finally {
+            helper.getWorld().setTileEntity(original.xCoord, original.yCoord, original.zCoord, original);
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void bellowsStrokeAndRecoveryAreSaved(GameTestHelper helper) {
+        helper.setBlock(1, 1, 1, BlockListMF.bellows);
+        TileEntityBellows bellows = helper.assertTileEntityPresent(TileEntityBellows.class, 1, 1, 1);
+        net.minecraft.world.chunk.Chunk chunk = helper.getWorld()
+                .getChunkFromBlockCoords(bellows.xCoord, bellows.zCoord);
+        chunk.isModified = false;
+        bellows.interact(null, Float.NaN);
+        assertEquals(0, bellows.press);
+        bellows.interact(null, 1F);
+        assertTrue(chunk.isModified);
+        assertEquals(50, bellows.press);
+        chunk.isModified = false;
+        bellows.updateEntity();
+        assertTrue(chunk.isModified);
+        bellows.interact(null, 1F);
+        assertEquals(48, bellows.press);
+        helper.succeed();
+    }
+
+    @GameTest(template = Templates.BIG_FURNACE)
+    public static void stableHeaterStillSavesSpentFuel(GameTestHelper helper) {
+        try (Overrides ignored = new Overrides().air((world, x, y, z) -> 20F)) {
+            TileEntityBigFurnace heater = Templates.heater(helper);
+            heater.fuel = heater.maxFuel = 200;
+            heater.heat = heater.maxHeat = 600F;
+            heater.updateEntity();
+            assertTrue(heater.built);
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld()
+                    .getChunkFromBlockCoords(heater.xCoord, heater.zCoord);
+            chunk.isModified = false;
+            heater.updateEntity();
+            assertEquals(600F, heater.heat, 0F);
+            assertEquals(198, heater.fuel);
+            assertTrue("constant heat hid fuel consumption", chunk.isModified);
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void bellowsOnlyHeatLoadedNeighboursOncePerStroke(GameTestHelper helper) {
+        try (Overrides ignored = new Overrides().air((world, x, y, z) -> 20F)) {
+            helper.setBlock(1, 1, 1, BlockListMF.forge_metal_active);
+            helper.setBlock(2, 1, 1, BlockListMF.forge_metal_active);
+            TileEntityForge source = helper.assertTileEntityPresent(TileEntityForge.class, 1, 1, 1);
+            TileEntityForge neighbour = helper.assertTileEntityPresent(TileEntityForge.class, 2, 1, 1);
+            source.fuel = neighbour.fuel = 100;
+            source.fuelTemperature = neighbour.fuelTemperature = 600F;
+            source.onUsedWithBellows(Float.NaN);
+            source.onUsedWithBellows(Float.POSITIVE_INFINITY);
+            assertEquals(0, source.justShared);
+            source.onUsedWithBellows(1F);
+            neighbour.onUsedWithBellows(1F);
+            assertEquals(500F, source.getWorkingHeat(), .01F);
+            assertEquals(450F, neighbour.getWorkingHeat(), .01F);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = Templates.BIG_FURNACE)
+    public static void clientBellowsCannotChangeHeaterHeat(GameTestHelper helper) {
+        TileEntityBigFurnace heater = Templates.heater(helper);
+        heater.fuel = 200;
+        heater.maxHeat = 600F;
+        heater.heat = 300F;
+        net.minecraft.world.World world = helper.getWorld();
+        try (Overrides ignored = new Overrides().set(() -> world.isRemote, value -> world.isRemote = value, true)) {
+            heater.onUsedWithBellows(1F);
+            assertEquals(300F, heater.heat, 0F);
+        }
+        tick(heater, 5);
+        float before = heater.getWorkingHeat();
+        heater.onUsedWithBellows(1F);
+        heater.onUsedWithBellows(1F);
+        assertEquals(before + 50F, heater.getWorkingHeat(), .01F);
+        helper.succeed();
+    }
+
     @GameTest
     public static void bellowsWorkOnALitForgeBelowZeroButNotAnUnlitOne(GameTestHelper helper) {
         try (Overrides overrides = new Overrides().air((world, x, y, z) -> -15F)) {

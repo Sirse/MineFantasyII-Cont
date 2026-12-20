@@ -68,6 +68,7 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
         }
         ++ticksExisted;
 
+        if (justShared > 0) --justShared;
         if (worldObj.isRemote) return;
 
         try {
@@ -77,7 +78,6 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
                 temperature = heatState.temperature();
             }
 
-            if (justShared > 0) --justShared;
             super.updateEntity();
 
             if (ticksExisted % 20 == 0) {
@@ -137,7 +137,7 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
     }
 
     private void shareTo(int x, int z) {
-        if (fuel <= 0) return;
+        if (fuel <= 0 || !worldObj.blockExists(xCoord + x, yCoord, zCoord + z)) return;
 
         int share = 2;
         TileEntityForge forge = Tiles.get(worldObj, xCoord + x, yCoord, zCoord + z, TileEntityForge.class);
@@ -419,46 +419,23 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
         sendState(false);
     }
 
+    @Override
     public void onUsedWithBellows(float powerLevel) {
-        if (!isBurning()) return;
-        if (justShared > 0) {
-            return;
-        }
-        if (fuel <= 0) {
-            return;
-        }
-        heatState.importLegacyTemperature(temperature, getAmbientTemperature(), true);
-        float max = getBellowsMax();
-        justShared = 5;
-        heatState.boost(500F * powerLevel, max);
-        temperature = heatState.temperature();
-        saveLater();
-
-        for (int a = 0; a < 10; a++) {
-            worldObj.spawnParticle(
-                    "flame",
-                    xCoord + (rand.nextDouble() * 0.8D) + 0.1D,
-                    yCoord + 0.4D,
-                    zCoord + (rand.nextDouble() * 0.8D) + 0.1D,
-                    0,
-                    0.01,
-                    0);
-        }
-
-        pumpBellows(-1, 0, powerLevel * 0.9F);
-        pumpBellows(0, -1, powerLevel * 0.9F);
-        pumpBellows(0, 1, powerLevel * 0.9F);
-        pumpBellows(1, 0, powerLevel * 0.9F);
-
+        BellowsPulse.spread(this, TileEntityForge.class, powerLevel, TileEntityForge::pump);
     }
 
-    private void pumpBellows(int x, int z, float pump) {
-        if (fuel <= 0) return;
-
-        TileEntityForge forge = Tiles.get(worldObj, xCoord + x, yCoord, zCoord + z, TileEntityForge.class);
-        if (forge != null) {
-            forge.onUsedWithBellows(pump);
+    private boolean pump(float power) {
+        if (justShared > 0 || !isBurning()) return false;
+        justShared = BellowsPulse.COOLDOWN;
+        if (worldObj.isRemote) {
+            BellowsPulse.flames(this, rand, 10);
+        } else {
+            heatState.importLegacyTemperature(temperature, getAmbientTemperature(), true);
+            heatState.boost(500F * power, getBellowsMax());
+            temperature = heatState.temperature();
+            saveLater();
         }
+        return true;
     }
 
     public float getWorkingHeat() {
