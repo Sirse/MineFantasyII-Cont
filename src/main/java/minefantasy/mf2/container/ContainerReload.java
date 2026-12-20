@@ -15,6 +15,7 @@ public class ContainerReload extends ContainerMF {
 
     private final InventoryBasic weaponInv;
     private final ItemStack weapon;
+    private final InventoryPlayer owner;
     /**
      * Hotbar index the open weapon lives in. Hiding the slot is not enough: a number-key click addresses the player
      * inventory directly, so it has to be rejected explicitly.
@@ -24,6 +25,7 @@ public class ContainerReload extends ContainerMF {
     private boolean clicking;
 
     public ContainerReload(InventoryPlayer playerInventory, ItemStack weapon) {
+        this.owner = playerInventory;
         this.weapon = weapon;
         this.weaponHotbarIndex = playerInventory.currentItem;
         this.weaponInv = new InventoryBasic("reload", false, 1);
@@ -37,10 +39,14 @@ public class ContainerReload extends ContainerMF {
 
     @Override
     public boolean canInteractWith(EntityPlayer player) {
+        if (player.inventory != owner || owner.currentItem != weaponHotbarIndex
+                || player.isDead
+                || weapon == null
+                || weapon.stackSize != 1)
+            return false;
         ItemStack held = player.getCurrentEquippedItem();
-        return held == weapon || (held != null && weapon != null
-                && held.getItem() == weapon.getItem()
-                && ItemStack.areItemStackTagsEqual(held, weapon));
+        // Client inventory sync can replace the stack. The server must still own the exact object being edited.
+        return held == weapon || (player.worldObj.isRemote && ItemStack.areItemStacksEqual(held, weapon));
     }
 
     @Override
@@ -48,7 +54,7 @@ public class ContainerReload extends ContainerMF {
         // Mode 2 swaps with a hotbar slot through InventoryPlayer directly, bypassing the slot list. Letting it hit
         // the open weapon moves a copy of it into the inventory while this container keeps editing the original,
         // which duplicates the loaded ammo.
-        if (modifier == 2 && mouseButton == weaponHotbarIndex) {
+        if (!canInteractWith(player) || (modifier == 2 && mouseButton == weaponHotbarIndex)) {
             return null;
         }
         // A shift-click repeats itself through retrySlotClick; only the outer click reads the weapon, or the inner one
@@ -64,11 +70,12 @@ public class ContainerReload extends ContainerMF {
         } finally {
             clicking = !outer;
         }
-        if (weapon != null) {
-            ItemStack ammo = weaponInv.getStackInSlot(0);
-            AmmoMechanicsMF.setAmmo(weapon, ammo);
-        }
+        if (outer) saveLoaded();
         return result;
+    }
+
+    private void saveLoaded() {
+        AmmoMechanicsMF.setAmmo(weapon, weaponInv.getStackInSlot(0));
     }
 
     /**
@@ -97,6 +104,7 @@ public class ContainerReload extends ContainerMF {
             return null; // Invalid index
         }
 
+        if (!clicking) showLoaded();
         ItemStack itemstack = null;
         Slot slot = (Slot) inventorySlots.get(index);
 
@@ -122,6 +130,7 @@ public class ContainerReload extends ContainerMF {
             if (stackInSlot.stackSize == itemstack.stackSize) return null;
 
             slot.onPickupFromSlot(player, stackInSlot);
+            if (!clicking) saveLoaded();
         }
         return itemstack;
     }

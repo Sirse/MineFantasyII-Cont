@@ -158,4 +158,34 @@ public class ReloadWindowTest {
         assertEquals(10, arrowsOf(archer));
         helper.succeed();
     }
+
+    @GameTest
+    public static void identicalReplacementCannotOpenTheOldMagazine(GameTestHelper helper) {
+        ItemStack weapon = bow(10);
+        FakePlayer user = holding(helper, weapon);
+        ContainerReload window = new ContainerReload(user.inventory, weapon);
+        user.inventory.setInventorySlotContents(0, weapon.copy());
+        assertFalse(window.canInteractWith(user));
+        window.slotClick(AMMO_SLOT, 0, PICK, user);
+        window.transferStackInSlot(user, AMMO_SLOT);
+        assertNull("cursor gained arrows", user.inventory.getItemStack());
+        assertEquals("inventory gained arrows", 10, arrowsOf(user));
+        assertEquals("original changed", 10, loaded(weapon));
+        assertEquals("replacement changed", 10, loaded(user.getHeldItem()));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void directTransferReadsAndCommitsLiveStock(GameTestHelper helper) {
+        ItemStack weapon = bow(10);
+        FakePlayer user = holding(helper, weapon);
+        ContainerReload window = new ContainerReload(user.inventory, weapon);
+        AmmoMechanicsMF.setAmmo(weapon, arrows(4));
+        window.transferStackInSlot(user, AMMO_SLOT);
+        window.detectAndSendChanges();
+        window.transferStackInSlot(user, AMMO_SLOT);
+        assertEquals("stock still loaded", 0, loaded(weapon));
+        assertEquals("unexpected payout", 4, arrowsOf(user));
+        helper.succeed();
+    }
 }
