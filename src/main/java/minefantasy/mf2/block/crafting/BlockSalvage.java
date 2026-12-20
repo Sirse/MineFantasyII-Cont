@@ -1,6 +1,5 @@
 package minefantasy.mf2.block.crafting;
 
-import java.util.Iterator;
 import java.util.List;
 import java.util.Random;
 
@@ -19,11 +18,12 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.crafting.Salvage;
-import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.rpg.RPGElements;
 import minefantasy.mf2.api.rpg.SkillList;
+import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.item.list.CreativeTabMF;
 
 public class BlockSalvage extends Block {
@@ -82,47 +82,35 @@ public class BlockSalvage extends Block {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
-        if (world.isRemote) {
+        if (world.isRemote || PlayerModeHelper.isSpectator(user)) {
             return true;
         }
-        ItemStack held = user.getHeldItem();
-        String toolType = ToolHelper.getCrafterTool(held);
-
-        /*
-         * Block above = world.getBlock(x, y+1, z); if(above != null) { if(salvageBlock(world, user, above, x, y, z)) {
-         * world.setBlockToAir(x, y+1, z); return true; } }
-         */
-
-        EntityItem drop = getDrop(world, x, y, z);
-        if (drop != null && !user.isSwingInProgress) {
-            ItemStack junk = drop.getEntityItem();
-            int amount = Math.min(junk.stackSize, 4);
-
-            for (int a = 0; a < amount; a++) {
-                if (salvageItem(world, user, junk, x, y, z)) {
-                    if (junk.stackSize == 1) {
-                        AmmoMechanicsMF.dropAmmo(world, junk, x + 0.5D, y + 1.25D, z + 0.5D);
-                        AmmoMechanicsMF.dropAmmoCrate(world, junk, x + 0.5D, y + 1.25D, z + 0.5D);
-                    }
-
-                    --drop.getEntityItem().stackSize;
-                    if (drop.getEntityItem().stackSize <= 0) {
-                        drop.setDead();
-                        return true;
-                    }
-                }
+        EntityItem source = getDrop(world, x, y, z);
+        if (source == null || user.isSwingInProgress) return false;
+        int amount = Math.min(source.getEntityItem().stackSize, 4);
+        for (int i = 0; i < amount && !source.isDead; i++) {
+            ItemStack before = source.getEntityItem().copy();
+            List<ItemStack> parts = salvageItem(world, user, before.copy(), x, y, z);
+            if (parts == null || source.isDead || !ItemStack.areItemStacksEqual(before, source.getEntityItem())) break;
+            if (before.stackSize == 1) {
+                source.setDead();
+                AmmoMechanicsMF.dropAmmo(world, before, x + 0.5D, y + 1.25D, z + 0.5D);
+                AmmoMechanicsMF.dropAmmoCrate(world, before, x + 0.5D, y + 1.25D, z + 0.5D);
+            } else {
+                --before.stackSize;
+                source.setEntityItemStack(before);
             }
-            return true;
+            for (ItemStack part : parts) {
+                StationReturns.drop(world, x + 0.5D, y + 1.25D, z + 0.5D, part, 10);
+            }
+            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "random.break", 1F, 1F);
+            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "mob.zombie.woodbreak", 0.5F, 1.5F);
+            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "dig.glass", 1.0F, 0.5F);
         }
-        return false;
+        return true;
     }
-    /*
-     * private boolean salvageBlock(World world, EntityPlayer user, Block junk, int x, int y, int z) { List<ItemStack>
-     * salvage = Salvage.salvageBlock(junk, dropLevel); if(salvage != null) { dropSalvage(world, x, y, z, salvage);
-     * world.playAuxSFX(1021, x, y, z, 0); return true; } return false; }
-     */
 
-    private boolean salvageItem(World world, EntityPlayer user, ItemStack junk, int x, int y, int z) {
+    private List<ItemStack> salvageItem(World world, EntityPlayer user, ItemStack junk, int x, int y, int z) {
         float modifier = 0.5F;
         ItemStack held = user.getHeldItem();
         String type = ToolHelper.getCrafterTool(held);
@@ -136,34 +124,14 @@ public class BlockSalvage extends Block {
             world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "minefantasy2:block.anvilsucceed", 1F, 1F);
         }
 
-        List<ItemStack> salvage = Salvage.salvage(user, junk, dropLevel * getPlayerDropLevel(user) * modifier);
-
-        if (salvage != null) {
-            dropSalvage(world, x, y, z, salvage, junk);
-            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "random.break", 1F, 1F);
-            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "mob.zombie.woodbreak", 0.5F, 1.5F);
-            world.playSoundEffect(x + 0.5, y + 0.5, z + 0.5, "dig.glass", 1.0F, 0.5F);
-            return true;
-        }
-        return false;
-    }
-
-    private void dropSalvage(World world, int x, int y, int z, List<ItemStack> salvage, ItemStack junk) {
-        Iterator iterator = salvage.iterator();
-        while (iterator.hasNext()) {
-            ItemStack drop = (ItemStack) iterator.next();
-            if (drop != null)// && !user.inventory.addItemStackToInventory(drop))
-            {
-                Drops.spawn(world, x + 0.5D, y + 1.25D, z + 0.5D, drop, 10);
-            }
-        }
+        return Salvage.salvage(user, junk, dropLevel * getPlayerDropLevel(user) * modifier);
     }
 
     private EntityItem getDrop(World world, int x, int y, int z) {
         AxisAlignedBB box = AxisAlignedBB.getBoundingBox(x + 0.1D, y + 1D, z + 0.1D, x + 0.9D, y + 1.5D, z + 0.9D);
         List<EntityItem> drops = world.getEntitiesWithinAABB(EntityItem.class, box);
-        if (drops != null && !drops.isEmpty()) {
-            return (drops.get(0));
+        for (EntityItem drop : drops) {
+            if (!drop.isDead && drop.getEntityItem().stackSize > 0) return drop;
         }
         return null;
     }

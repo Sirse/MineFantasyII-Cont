@@ -80,7 +80,7 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
     }
 
     public void setBolts(int value) {
-        this.dataWatcher.updateObject(14, value);
+        this.dataWatcher.updateObject(14, Math.max(0, Math.min(maxBolts, value)));
     }
 
     public float getFuel() {
