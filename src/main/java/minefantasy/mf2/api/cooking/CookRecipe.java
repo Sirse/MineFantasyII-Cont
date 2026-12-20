@@ -21,7 +21,7 @@ import minefantasy.mf2.api.recipe.RecipeTransaction;
 /**
  * A cooking recipe for spits, stoves and ovens: one item cooks within a temperature range. A recipe that can burn has a
  * companion recipe, {@code <id>_burnt}, that turns the cooked item into the burnt one when left too long; both are
- * registered and removed together. Immutable; register through {@link #addRecipe} or {@link MFRecipes#COOKING}.
+ * registered and removed together. Register through {@link #addTo} or {@link MFRecipes#COOKING}.
  */
 public final class CookRecipe implements RecipeChecks.Validated {
 

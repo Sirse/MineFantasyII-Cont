@@ -1,7 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -250,9 +248,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
 
     /** Pays for the work and leaves the product on the rack; returned containers without room drop off it. */
     boolean finish(CraftPlan plan) {
-        List<ItemStack> spill = new ArrayList<>();
-        boolean paid = plan.apply(CraftInventory.of(this, 64), spill);
-        GridProject.drop(this, spill);
+        boolean paid = applyInPlace(plan);
         updateRecipe();
         return paid;
     }

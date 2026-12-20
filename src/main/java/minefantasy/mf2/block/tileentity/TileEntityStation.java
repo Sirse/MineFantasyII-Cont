@@ -10,6 +10,7 @@ import net.minecraft.item.ItemStack;
 
 import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.SafeStacks;
+import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.network.NetworkUtils;
 
@@ -20,6 +21,15 @@ import minefantasy.mf2.network.NetworkUtils;
  * its {@link Role}.
  */
 public abstract class TileEntityStation extends TileEntityShown implements ISidedInventory {
+
+    /** A spit or rack accepts one batch by hand, but its product can occupy a full stack. */
+    protected final boolean applyInPlace(CraftPlan plan) {
+        if (worldObj == null || worldObj.isRemote || plan == null) return false;
+        List<ItemStack> spill = new ArrayList<>();
+        if (!plan.apply(CraftInventory.of(this, 64), spill)) return false;
+        GridProject.drop(this, spill);
+        return true;
+    }
 
     /** Pays a grid project while suppressing recipe resets caused by the payment itself. */
     protected final boolean payGrid(CraftPlan project, Consumer<Boolean> suppressReset) {

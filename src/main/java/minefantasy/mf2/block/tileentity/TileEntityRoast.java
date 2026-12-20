@@ -1,7 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 import net.minecraft.block.Block;
@@ -16,13 +14,9 @@ import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.cooking.CookRecipe;
 import minefantasy.mf2.api.crafting.IHeatSource;
 import minefantasy.mf2.api.crafting.IHeatUser;
-import minefantasy.mf2.api.crafting.MFRecipeKeys;
-import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
-import minefantasy.mf2.api.recipe.CraftInventory;
-import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.block.crafting.BlockRoast;
 import minefantasy.mf2.block.list.BlockListMF;
 
@@ -36,10 +30,9 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     public float progress;
     public float maxProgress;
     public String texname = "basic";
-    private int tempTicksExisted = 0;
     private Random rand = new Random();
     private int ticksExisted;
-    private CookRecipe recipe;
+    private boolean refreshPending;
     /** The work the progress belongs to, kept across saves, and what watchers last got. */
     private final CraftState craft = new CraftState();
     private boolean isOvenTemp;
@@ -49,19 +42,20 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     @Override
     public void updateEntity() {
         super.updateEntity();
-        ++tempTicksExisted;
-        if (tempTicksExisted == 10) {
-            blockMetadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
-            restoreRecipe();
-        }
-        int temp = getTemp();
         ++ticksExisted;
-        if (ticksExisted % 20 == 0 && !worldObj.isRemote) {
-            if (temp > 0 && items[0] != null) {
-                cook(temp);
-            }
+        if (refreshPending) updateRecipe();
+        if (ticksExisted == 10) {
+            blockMetadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
+            if (!worldObj.isRemote && items[0] != null) restoreRecipe();
         }
-        if (temp > 0 && worldObj.isRemote && rand.nextInt(20) == 0) {
+        if (!worldObj.isRemote) {
+            if (ticksExisted % 20 == 0 && items[0] != null) {
+                int heat = getSourceHeat();
+                if (heat > 0) cook(heat);
+            }
+            return;
+        }
+        if (rand.nextInt(20) == 0 && getSourceHeat() > 0) {
             worldObj.spawnParticle(
                     "flame",
                     xCoord + 0.2F + (rand.nextFloat() * 0.6F),
@@ -71,11 +65,6 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
                     0F,
                     0F);
         }
-    }
-
-    private int getTemp() {
-        IHeatSource source = Tiles.get(worldObj, xCoord, yCoord - 1, zCoord, IHeatSource.class);
-        return source != null ? source.getHeat() : 0;
     }
 
     public TileEntityRoast setInventoryModel(String tex, boolean isOven) {
@@ -94,7 +83,8 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     public boolean interact(EntityPlayer player) {
-        if (PlayerModeHelper.isSpectator(player)) return false;
+        if (player == null || player.worldObj != worldObj || PlayerModeHelper.isSpectator(player)) return false;
+        if (refreshPending) updateRecipe();
         ItemStack held = player.getHeldItem();
         ItemStack item = items[0];
         if (item == null) {
@@ -103,8 +93,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
             int amount = found == null ? 0 : found.recipe.getInput().getAmount();
             if (found != null && placeBatch(player, held, amount)) {
                 if (worldObj.isRemote) return true;
-                updateRecipe();
-                if (!isOven() && this.getTemp() > 0) {
+                if (!isOven() && getSourceHeat() > 0) {
                     Sounds.at(this, "random.fizz", 1.0F, 1.0F);
                 }
                 return true;
@@ -112,7 +101,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
         } else {
             if (worldObj.isRemote) return true;
             takeFromStation(player, 0);
-            updateRecipe();
+            if (refreshPending) updateRecipe();
             return true;
         }
         return false;
@@ -124,90 +113,68 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
      * cooks by now instead of going on by the old recipe.
      */
     void cook(int temp) {
-        CookRecipe.Found found = CookRecipe.find(items[0], isOven());
-        CraftPlan plan = plan(found, false);
-        if (plan == null && !craft.isRunning()) {
-            // Nothing cooks the food, as before: burnt through or its recipe gone. Nothing to restart or resend
+        if (worldObj == null || worldObj.isRemote || temp <= 0) return;
+        CookingBatch batch = batch();
+        if (batch == null && !craft.isRunning()) return;
+        if (batch == null || !craft.holds(batch.plan)) {
+            bind(batch);
             return;
         }
-        if (!craft.holds(plan)) {
-            updateRecipe();
-            return;
+        CookRecipe current = batch.found.recipe;
+        maxProgress = current.getTime();
+        CookRecipe.HeatState heat = current.heatState(temp, enableOverheat);
+        if (heat == CookRecipe.HeatState.TOO_COLD) return;
+        boolean burnt = heat == CookRecipe.HeatState.OVERHEATED;
+        if (!burnt) {
+            progress += temp / 100F;
+            saveLater();
+            if (progress < maxProgress) return;
         }
-        CookRecipe current = found.recipe;
-        CookRecipe.HeatState heatState = current.heatState(temp, enableOverheat);
-        if (heatState == CookRecipe.HeatState.TOO_COLD) {
-            return;
-        }
-        if (heatState == CookRecipe.HeatState.OVERHEATED) {
-            finish(plan(found, true));
-            return;
-        }
-        progress += (temp / 100F);
+
+        // Even a recipe producing an identical stack must earn its next batch from zero.
+        progress = 0;
         saveLater();
-        if (progress >= maxProgress) {
-            finish(plan(found, false));
-        }
+        if (!applyInPlace(burnt ? batch.burntPlan() : batch.plan)) updateRecipe();
     }
 
-    private void cacheRecipe() {
-        CookRecipe.Found found = CookRecipe.find(getStackInSlot(0), isOven());
-        recipe = found == null ? null : found.recipe;
-        if (recipe != null) {
-            maxProgress = recipe.getTime();
-        }
+    private CookingBatch batch() {
+        return CookingBatch.find(items[0], isOven());
     }
 
     /**
-     * Cooking the food on the station, or burning it, as the found recipe asks: the result takes the food's place, and
-     * the cooking terms are part of the plan, so a reload changing them restarts the work.
+     * A hopper can restore the original stack immediately after taking one item. Wait for that rollback before
+     * discarding work or sending an empty slot.
      */
-    private CraftPlan plan(CookRecipe.Found found, boolean burnt) {
-        if (found == null || items[0] == null) {
-            return null;
-        }
-        CookRecipe cooking = found.recipe;
-        return CraftPlan
-                .builder(
-                        burnt ? CookRecipe.burntId(found.id) : found.id,
-                        MFRecipes.COOKING.published().getGeneration(),
-                        0)
-                .use(0, cooking.getInput(), items[0]).output(burnt ? cooking.getBurnt() : cooking.getOutput())
-                .require(MFRecipeKeys.TIME, (float) cooking.getTime())
-                .require(MFRecipeKeys.MIN_TEMPERATURE, cooking.getMinTemperature())
-                .require(MFRecipeKeys.MAX_TEMPERATURE, cooking.getMaxTemperature())
-                .require(MFRecipeKeys.CAN_BURN, cooking.canBurn()).build();
+    @Override
+    public void onInventoryChanged() {
+        refreshPending = worldObj != null && !worldObj.isRemote;
     }
 
-    /** Pays for the cooking and leaves the result; returned containers without room drop off. */
-    void finish(CraftPlan plan) {
-        if (plan != null) {
-            List<ItemStack> spill = new ArrayList<>();
-            plan.apply(CraftInventory.of(this, 64), spill);
-            GridProject.drop(this, spill);
-        }
-        updateRecipe();
+    @Override
+    public void setInventorySlotContents(int slot, ItemStack stack) {
+        super.setInventorySlotContents(slot, stack);
+        if (refreshPending) updateRecipe();
     }
 
-    /**
-     * The cooked item changed, so the recipe and the progress both start over.
-     */
     public void updateRecipe() {
-        cacheRecipe();
-        if (!craft.follow(plan(CookRecipe.find(items[0], isOven()), false))) {
+        bind(batch());
+    }
+
+    private void bind(CookingBatch batch) {
+        refreshPending = false;
+        maxProgress = batch == null ? 0 : batch.found.recipe.getTime();
+        if (!craft.follow(batch == null ? null : batch.plan)) {
             if (progress != 0 && worldObj != null && !worldObj.isRemote) saveLater();
             progress = 0;
         }
-        sendPacketToClients();
+        sendState(false);
     }
 
-    /**
-     * Rebuilds the recipe cache without touching progress. Used after loading, where the saved progress has to survive:
-     * the item is the same one that was cooking before the chunk unloaded.
-     */
+    /** Keep the saved binding until the first cooking step checks the current recipe against it. */
     public void restoreRecipe() {
-        cacheRecipe();
-        sendPacketToClients();
+        CookRecipe.Found found = CookRecipe.find(items[0], isOven());
+        maxProgress = found == null ? 0 : found.recipe.getTime();
+        sendState(false);
     }
 
     public int getProgressBar(int i) {
@@ -216,16 +183,14 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     public String getResultName() {
-        if (recipe != null) {
-            return recipe.getOutput().getDisplayName();
-        }
-        return "";
+        CookRecipe.Found found = getShownCooking();
+        return found == null ? "" : found.recipe.getOutput().getDisplayName();
     }
 
-    /** The cooking whose progress is still valid, read without restarting or finishing it. */
+    /** Read without restarting or finishing the batch. */
     public CookRecipe.Found getShownCooking() {
-        CookRecipe.Found found = CookRecipe.find(items[0], isOven());
-        return craft.holds(plan(found, false)) ? found : null;
+        CookingBatch batch = batch();
+        return batch != null && craft.holds(batch.plan) ? batch.found : null;
     }
 
     public boolean hasCookingProject() {
@@ -234,7 +199,9 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
 
     /** Actual source heat used by cooking; air temperature alone does not advance a recipe. */
     public int getSourceHeat() {
-        return worldObj != null && worldObj.blockExists(xCoord, yCoord - 1, zCoord) ? getTemp() : 0;
+        if (worldObj == null || !worldObj.blockExists(xCoord, yCoord - 1, zCoord)) return 0;
+        IHeatSource source = Tiles.get(worldObj, xCoord, yCoord - 1, zCoord, IHeatSource.class);
+        return source == null ? 0 : source.getHeat();
     }
 
     public int getWorkTemperature() {
@@ -248,17 +215,24 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
         super.readFromNBT(nbt);
         progress = nbt.getFloat("Progress");
         craft.read(nbt);
+        refreshPending = false;
         maxProgress = nbt.getFloat("maxProgress");
+        if (!Float.isFinite(maxProgress) || maxProgress < 0) maxProgress = 0;
+        if (!craft.isRunning() || !Float.isFinite(progress) || progress < 0 || progress >= maxProgress) progress = 0;
 
         items = InventorySlots.read(nbt, "Items", items.length);
+        if (items[0] == null) {
+            craft.follow(null);
+            progress = maxProgress = 0;
+        }
     }
 
     @Override
     public void writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
-        nbt.setFloat("Progress", progress);
+        nbt.setFloat("Progress", items[0] == null ? 0 : progress);
         craft.write(nbt);
-        nbt.setFloat("maxProgress", maxProgress);
+        nbt.setFloat("maxProgress", items[0] == null ? 0 : maxProgress);
 
         InventorySlots.write(nbt, "Items", items);
     }
@@ -281,10 +255,6 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     @Override
     public boolean canAccept(TileEntity tile) {
         return true;
-    }
-
-    private void sendPacketToClients() {
-        sendState(false);
     }
 
     @SideOnly(Side.CLIENT)
@@ -323,10 +293,8 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
         return state;
     }
 
-    /** readFromNBT only fills the slots it finds, so they are cleared first, or taken food would linger. */
     @Override
     public void show(NBTTagCompound state) {
-        items = new ItemStack[items.length];
         readFromNBT(state);
     }
 
