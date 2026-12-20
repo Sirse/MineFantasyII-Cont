@@ -96,10 +96,9 @@ public class PacketHandlerMF {
     }
 
     public void sendPacketToPlayer(FMLProxyPacket packet, EntityPlayerMP player) {
-        // A fake player, another mod's automation, has no connection to send to
-        if (player.playerNetServerHandler == null) {
-            return;
-        }
+        // A stand-in player can have a play handler without a Netty channel. FML dereferences both.
+        NetHandlerPlayServer handler = player.playerNetServerHandler;
+        if (handler == null || handler.netManager == null || !handler.netManager.isChannelOpen()) return;
         channels.get(packet.channel()).sendTo(packet, player);
     }
 
