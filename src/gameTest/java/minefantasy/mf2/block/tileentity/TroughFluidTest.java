@@ -3,10 +3,13 @@ package minefantasy.mf2.block.tileentity;
 import static minefantasy.mf2.block.tileentity.Stations.*;
 import static minefantasy.mf2.gametest.Assert.*;
 
+import net.minecraft.entity.item.EntityItem;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.ForgeDirection;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.fluids.FluidContainerRegistry;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
@@ -16,12 +19,14 @@ import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import minefantasy.mf2.api.heating.TongsHelper;
 import minefantasy.mf2.block.decor.BlockTrough;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.decor.TileEntityTrough;
 import minefantasy.mf2.fluid.FluidsMF;
 import minefantasy.mf2.gametest.Modders;
+import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.food.FoodListMF;
 import minefantasy.mf2.item.list.ComponentListMF;
 
@@ -123,6 +128,87 @@ public class TroughFluidTest {
             bench.setDirtyMax(50F);
             bench.dirtyProgress = 40F;
             assertEquals("oil washed the bench", 0, bench.fill(ANY, new FluidStack(FluidsMF.seedOil, 1000), true));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    public static final class RejectReturns {
+
+        @SubscribeEvent
+        public void onDrop(EntityJoinWorldEvent event) {
+            if (!(event.entity instanceof EntityItem)) return;
+            ItemStack stack = ((EntityItem) event.entity).getEntityItem();
+            if (stack.getItem() == ComponentListMF.clay_pot || stack.getItem() == FoodListMF.burnt_food) {
+                stack.stackSize = 0;
+                event.setCanceled(true);
+            }
+        }
+    }
+
+    private static FakePlayer nearby(GameTestHelper helper) {
+        FakePlayer player = Modders.fresh(helper, Modders.SMITH);
+        TestPos at = helper.absolute(1, 1, 1);
+        player.setPosition(at.x() + .5, at.y() + 1.1, at.z() + .5);
+        return player;
+    }
+
+    private static void retryReturns() {
+        StationReturns.of(world()).retry(world());
+        StationReturns.of(world()).retry(world());
+    }
+
+    @GameTest
+    public static void saltRequiresTheRealHandAndRetriesRefusedPots(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityTrough trough = place(new TileEntityTrough());
+            trough.fill(ANY, new FluidStack(FluidRegistry.WATER, 1500), true);
+            FakePlayer player = nearby(helper);
+            for (int i = 0; i < 36; i++) player.inventory.setInventorySlotContents(i, new ItemStack(Items.stick, 64));
+            ItemStack salt = new ItemStack(FoodListMF.salt, 3);
+            player.setCurrentItemOrArmor(0, salt);
+            assertFalse(trough.interact(player, salt.copy()));
+            assertSame(FluidRegistry.WATER, trough.getFluid());
+            assertEquals(3, salt.stackSize);
+            try (Overrides ignored = new Overrides().listen(new RejectReturns())) {
+                assertTrue(trough.interact(player, salt));
+                assertFalse(trough.interact(player, salt));
+                assertEquals(1, salt.stackSize);
+                assertEquals(0, dropped(ComponentListMF.clay_pot));
+            }
+            retryReturns();
+            assertEquals(2, dropped(ComponentListMF.clay_pot));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void burntPotsPayOnceBeforeReturningFood(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            FakePlayer player = nearby(helper);
+            ItemStack pots = new ItemStack(FoodListMF.burnt_pot, 3);
+            player.setCurrentItemOrArmor(0, pots);
+            player.capabilities.isCreativeMode = true;
+            FoodListMF.burnt_pot.onItemRightClick(pots, world(), player);
+            assertEquals(3, pots.stackSize);
+            assertEquals(0, dropped(FoodListMF.burnt_food));
+            player.capabilities.isCreativeMode = false;
+            try (Overrides ignored = new Overrides().listen(new RejectReturns())) {
+                ItemStack returned = FoodListMF.burnt_pot.onItemRightClick(pots, world(), player);
+                assertSame(player.getHeldItem(), returned);
+                assertSame(ComponentListMF.clay_pot, returned.getItem());
+                assertEquals(0, pots.stackSize);
+                assertEquals(3, count(player, ComponentListMF.clay_pot));
+                assertEquals(0, dropped(FoodListMF.burnt_food));
+            }
+            FoodListMF.burnt_pot.onItemRightClick(pots, world(), player);
+            retryReturns();
+            assertEquals(3, dropped(FoodListMF.burnt_food));
         } finally {
             Stations.end();
         }

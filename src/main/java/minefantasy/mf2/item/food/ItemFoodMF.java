@@ -298,7 +298,7 @@ public class ItemFoodMF extends ItemFood {
         if (leftOver != null) {
             return new ItemStack(leftOver);
         }
-        return getContainerItem(food);
+        return SafeStacks.containerOf(food);
     }
 
     @Override

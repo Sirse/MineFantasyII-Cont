@@ -63,6 +63,37 @@ public final class Drops {
         return trySpawn(player.worldObj, player.posX, player.posY + height, player.posZ, rest.copy(), 10) ? null : rest;
     }
 
+    /** Pay from the actual hand before any return can trigger a world event. */
+    public static boolean spendHeld(EntityPlayer player, ItemStack held, int amount) {
+        if (player.worldObj.isRemote || PlayerModeHelper.isSpectator(player)
+                || held == null
+                || held != player.getHeldItem()
+                || amount <= 0
+                || held.stackSize < amount)
+            return false;
+        held.stackSize -= amount;
+        if (held.stackSize == 0) player.setCurrentItemOrArmor(0, null);
+        player.inventory.markDirty();
+        return true;
+    }
+
+    /** Return one container per paid item, filling the vacated hand first. */
+    public static void returnContainers(EntityPlayer player, ItemStack container, int count) {
+        if (player.worldObj.isRemote || container == null || count <= 0) return;
+        ItemStack unit = SafeStacks.single(container);
+        if (unit == null) return;
+        int limit = Math.max(1, Math.min(player.inventory.getInventoryStackLimit(), unit.getMaxStackSize()));
+        while (count > 0) {
+            ItemStack batch = unit.copy();
+            batch.stackSize = Math.min(count, limit);
+            count -= batch.stackSize;
+            if (player.getHeldItem() == null) {
+                player.setCurrentItemOrArmor(0, batch);
+                player.inventory.markDirty();
+            } else giveOrDrop(player, batch);
+        }
+    }
+
     /** Reserve the returned container before adding fuel. A refused fill costs nothing. */
     public static boolean useFuel(EntityPlayer player, ItemStack held, BooleanSupplier accept) {
         if (player.worldObj.isRemote || held == null

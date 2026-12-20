@@ -7,6 +7,9 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 
+import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.SafeStacks;
+import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.item.food.FoodListMF;
 
 public class ItemBurntFood extends ItemComponentMF {
@@ -20,21 +23,33 @@ public class ItemBurntFood extends ItemComponentMF {
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
-        if (this == FoodListMF.burnt_food) {
-            if (!world.isRemote && rand.nextInt(5) == 0) {
-                player.entityDropItem(new ItemStack(Items.coal, 1, 1), 0.0F);
-            }
-            --item.stackSize;
+        if (world.isRemote || world != player.worldObj
+                || item == null
+                || item.getItem() != this
+                || item != player.getHeldItem()
+                || player.capabilities.isCreativeMode)
             return item;
+        boolean loose = this == FoodListMF.burnt_food;
+        int amount = loose ? 1 : item.stackSize;
+        ItemStack dish = loose ? null : SafeStacks.containerOf(item);
+        if ((!loose && dish == null) || !Drops.spendHeld(player, item, amount)) return item;
+        if (!loose) {
+            Drops.returnContainers(player, dish, amount);
+            StationReturns.drop(
+                    world,
+                    player.posX,
+                    player.posY,
+                    player.posZ,
+                    new ItemStack(FoodListMF.burnt_food, amount),
+                    10);
+        } else if (rand.nextInt(5) == 0) {
+            StationReturns.drop(world, player.posX, player.posY, player.posZ, new ItemStack(Items.coal, 1, 1), 10);
         }
-        if (!world.isRemote) {
-            player.entityDropItem(new ItemStack(FoodListMF.burnt_food, item.stackSize), 0.0F);
-        }
-        return item.getItem().getContainerItem(item);
+        return player.getHeldItem() == null ? item : player.getHeldItem();
     }
 
     @Override
     public ItemStack getContainerItem(ItemStack itemStack) {
-        return new ItemStack(getContainerItem(), itemStack.stackSize);
+        return getContainerItem() == null ? null : new ItemStack(getContainerItem(), itemStack.stackSize);
     }
 }

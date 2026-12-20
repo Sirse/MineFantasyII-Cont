@@ -12,8 +12,10 @@ import net.minecraftforge.fluids.IFluidHandler;
 
 import minefantasy.mf2.api.heating.IQuenchBlock;
 import minefantasy.mf2.api.heating.QuenchMedium;
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.FluidContainers;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.fluid.FluidsMF;
 import minefantasy.mf2.item.food.FoodListMF;
 import minefantasy.mf2.network.NetworkUtils;
@@ -88,7 +90,7 @@ public class TileEntityTrough extends TileEntityWoodDecor implements IQuenchBloc
      * millibucket. Salt turns the water to salt water, one for each bucket of it.
      */
     public boolean interact(EntityPlayer user, ItemStack held) {
-        if (held == null || PlayerModeHelper.isSpectator(user)) {
+        if (held == null || held != user.getHeldItem() || held.stackSize <= 0 || PlayerModeHelper.isSpectator(user)) {
             return false;
         }
         if (held.getItem() == FoodListMF.salt) {
@@ -117,23 +119,15 @@ public class TileEntityTrough extends TileEntityWoodDecor implements IQuenchBloc
         if (worldObj.isRemote) {
             return true;
         }
-        if (!creative) {
-            ItemStack pot = held.getItem().hasContainerItem(held) ? held.getItem().getContainerItem(held) : null;
-            held.stackSize -= salts;
-            if (held.stackSize <= 0) {
-                user.inventory.setInventorySlotContents(user.inventory.currentItem, null);
-            }
-            for (int i = 0; pot != null && i < salts; i++) {
-                ItemStack given = pot.copy();
-                if (!user.inventory.addItemStackToInventory(given)) {
-                    user.dropPlayerItemWithRandomChoice(given, false);
-                }
-            }
-            NetworkUtils.afterBlockUse(user);
-        }
+        ItemStack pot = creative ? null : SafeStacks.containerOf(held);
+        if (!creative && !Drops.spendHeld(user, held, salts)) return false;
         fluidName = FluidsMF.saltWater.getName();
         changed = true;
         markDirty();
+        if (!creative) {
+            Drops.returnContainers(user, pot, salts);
+            NetworkUtils.afterBlockUse(user);
+        }
         syncData();
         return true;
     }
