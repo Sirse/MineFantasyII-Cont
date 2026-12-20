@@ -17,11 +17,9 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
-import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.block.basic.BlockTiled;
 import minefantasy.mf2.block.tileentity.TileEntityBombPress;
 import minefantasy.mf2.item.list.CreativeTabMF;
-import minefantasy.mf2.knowledge.KnowledgeListMF;
 
 public class BlockBombPress extends BlockTiled<TileEntityBombPress> {
 
@@ -63,9 +61,8 @@ public class BlockBombPress extends BlockTiled<TileEntityBombPress> {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
-        if (PlayerModeHelper.isSpectator(user)) return false;
-        if (!ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs)) {
-            if (world.isRemote)
+        if (!TileEntityBombPress.canOperate(user)) {
+            if (world.isRemote && user != null && !PlayerModeHelper.isSpectator(user))
                 user.addChatMessage(new ChatComponentText(StatCollector.translateToLocal("knowledge.unknownUse")));
             return false;
         }

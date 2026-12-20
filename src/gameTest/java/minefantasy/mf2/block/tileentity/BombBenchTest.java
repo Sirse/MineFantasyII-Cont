@@ -107,6 +107,28 @@ public class BombBenchTest {
     }
 
     @GameTest
+    public static void manualPressRequiresResearchAndCannotRepeatARedstoneStroke(GameTestHelper helper) {
+        TileEntityBombBench bench = loaded(helper, 2);
+        helper.setBlock(1, 2, 1, BlockListMF.bombPress);
+        TileEntityBombPress press = helper.assertTileEntityPresent(TileEntityBombPress.class, 1, 2, 1);
+        FakePlayer user = Modders.fresh(helper, Modders.NOVICE);
+        assertFalse(ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs));
+        press.use(user);
+        press.use(null);
+        assertEquals(0F, press.animation, 0F);
+        assertEquals(2, size(bench.getStackInSlot(CASE)));
+        assertNull(bench.getStackInSlot(OUTPUT));
+        helper.setBlock(2, 2, 1, Blocks.redstone_block);
+        press.updateEntity();
+        FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+        ResearchLogic.forceUnlock(smith, KnowledgeListMF.bombs);
+        press.use(smith);
+        assertEquals(1, size(bench.getStackInSlot(OUTPUT)));
+        assertEquals(1, size(bench.getStackInSlot(CASE)));
+        helper.succeed();
+    }
+
+    @GameTest
     public static void manualPressDoesNotRetryAgainstAChangedGrid(GameTestHelper helper) {
         TileEntityBombBench bench = loaded(helper, 2);
         helper.setBlock(1, 2, 1, BlockListMF.bombPress);

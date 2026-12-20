@@ -3,8 +3,11 @@ package minefantasy.mf2.block.tileentity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.nbt.NBTTagCompound;
 
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
+import minefantasy.mf2.api.knowledge.ResearchLogic;
+import minefantasy.mf2.knowledge.KnowledgeListMF;
 
 public class TileEntityBombPress extends TileEntityShown {
 
@@ -16,17 +19,18 @@ public class TileEntityBombPress extends TileEntityShown {
         super.updateEntity();
         prevAnimation = animation;
         if (worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord)) {
-            if (animation <= 0) {
-                if (!worldObj.isRemote) use(null);
-            }
-            if (animation != 1F && !worldObj.isRemote) markDirty();
-            animation = 1.0F;
+            if (!worldObj.isRemote && animation == 0F) stroke(null);
+            // Even without a bench the rising edge is spent until the piston retracts.
+            moveTo(1F);
         } else {
-            if (animation > 0) {
-                animation = Math.max(0F, animation - 0.05F);
-                if (!worldObj.isRemote) worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
-            }
+            moveTo(Math.max(0F, animation - 0.05F));
         }
+    }
+
+    private void moveTo(float position) {
+        if (animation == position) return;
+        animation = position;
+        if (!worldObj.isRemote) markDirty();
     }
 
     @Override
@@ -42,12 +46,19 @@ public class TileEntityBombPress extends TileEntityShown {
         prevAnimation = animation;
     }
 
+    public static boolean canOperate(EntityPlayer user) {
+        return user != null && !PlayerModeHelper.isSpectator(user)
+                && ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs);
+    }
+
     public void use(EntityPlayer user) {
-        if (worldObj.isRemote || animation > 0) return;
+        if (!worldObj.isRemote && animation == 0F && canOperate(user)) stroke(user);
+    }
+
+    private void stroke(EntityPlayer user) {
         TileEntityBombBench under = Tiles.get(worldObj, xCoord, yCoord - 1, zCoord, TileEntityBombBench.class);
         if (under != null) {
-            animation = 1.0F;
-            markDirty();
+            moveTo(1F);
             under.tryCraft(user, true);
             Sounds.at(this, "tile.piston.out", 1.0F, 0.75F);
             syncAnimation();
