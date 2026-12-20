@@ -167,15 +167,8 @@ public class BlockAmmoBox extends BlockWoodDecor<TileEntityAmmoBox> {
         NBTTagCompound tag = item.getTagCompound();
         if (!tag.hasKey(NBT_Ammo) || !tag.hasKey(NBT_Stock)) return;
 
-        tile.ammo = ItemStack.loadItemStackFromNBT(tag.getCompoundTag(NBT_Ammo));
-        tile.stock = tag.getInteger(NBT_Stock);
-
-        if (tile.ammo != null && !tile.canAcceptItem(tile.ammo)) {
-            tile.ammo = null;
-            tile.stock = 0;
-        }
-        int max = (tile.ammo != null) ? tile.getMaxAmmo(tile.ammo) : 0;
-        if (tile.stock < 0) tile.stock = 0;
-        if (tile.stock > max) tile.stock = max;
+        tile.setContentsValidated(
+                ItemStack.loadItemStackFromNBT(tag.getCompoundTag(NBT_Ammo)),
+                tag.getInteger(NBT_Stock));
     }
 }

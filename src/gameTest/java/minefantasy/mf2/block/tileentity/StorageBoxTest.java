@@ -51,6 +51,35 @@ public class StorageBoxTest {
     }
 
     @GameTest
+    public static void emptySavedBoxAcceptsAnotherItemAndSavesEveryTransfer(GameTestHelper helper) {
+        TileEntityAmmoBox box = box(helper, 1, BlockListMF.crate_basic, "OakWood");
+        box.setContentsValidated(new ItemStack(Items.bread), 1);
+        net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+        box.writeToNBT(saved);
+        saved.setInteger("stock", 0);
+        box.readFromNBT(saved);
+        assertNull(box.ammo);
+        FakePlayer user = holding(helper, new ItemStack(Items.stick, 3));
+        net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(box.xCoord, box.zCoord);
+        for (int i = 1; i <= 2; i++) {
+            user.inventory.setInventorySlotContents(0, new ItemStack(Items.stick, 3));
+            chunk.isModified = false;
+            BlockListMF.crate_basic
+                    .onBlockActivated(helper.getWorld(), box.xCoord, box.yCoord, box.zCoord, user, 1, 0, 0, 0);
+            assertTrue(chunk.isModified);
+            assertEquals(3 * i, box.stock);
+            assertNull(user.getHeldItem());
+        }
+        chunk.isModified = false;
+        box.interact(user);
+        assertTrue(chunk.isModified);
+        assertEquals(6, user.getHeldItem().stackSize);
+        assertNull(box.ammo);
+        assertEquals(0, box.stock);
+        helper.succeed();
+    }
+
+    @GameTest
     public static void eachBoxTakesItsOwnKind(GameTestHelper helper) {
         ItemStack bread = new ItemStack(Items.bread);
         ItemStack arrow = new ItemStack(CustomToolListMF.standard_arrow);
@@ -114,7 +143,11 @@ public class StorageBoxTest {
         arrows.setContentsValidated(arrow, stack * 2 + 5);
 
         ItemStack bow = new ItemStack(CustomToolListMF.standard_bow);
-        assertTrue("the bow was not loaded", arrows.interact(holding(helper, bow)));
+        FakePlayer shooter = holding(helper, bow);
+        net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(arrows.xCoord, arrows.zCoord);
+        chunk.isModified = false;
+        assertTrue("the bow was not loaded", arrows.interact(shooter));
+        assertTrue(chunk.isModified);
         ItemStack loaded = AmmoMechanicsMF.getAmmo(bow);
         assertNotNull(loaded);
         assertEquals(CustomToolListMF.standard_arrow, loaded.getItem());
