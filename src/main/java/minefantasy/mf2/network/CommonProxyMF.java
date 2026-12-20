@@ -16,6 +16,7 @@ import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.refine.ISmokeHandler;
 import minefantasy.mf2.api.refine.SmokeMechanics;
 import minefantasy.mf2.block.tileentity.*;
+import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFC;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFH;
 import minefantasy.mf2.block.tileentity.decor.TileEntityAmmoBox;
@@ -143,6 +144,7 @@ public class CommonProxyMF implements IGuiHandler, ISmokeHandler {
 
     public void registerTickHandlers() {
         FMLCommonHandler.instance().bus().register(new PlayerTickHandlerMF());
+        FMLCommonHandler.instance().bus().register(new StationReturns.Ticks());
         FMLCommonHandler.instance().bus().register(new HungerSystemMF());
         MinecraftForge.EVENT_BUS.register(new EventManagerMF());
         MinecraftForge.EVENT_BUS.register(new LootEvents());

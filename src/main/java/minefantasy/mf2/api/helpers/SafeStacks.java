@@ -7,6 +7,22 @@ public final class SafeStacks {
 
     private SafeStacks() {}
 
+    /** Exact stack identity, ignoring only count. Recipe wildcards do not apply to storage. */
+    public static boolean sameKind(ItemStack a, ItemStack b) {
+        return a != null && b != null
+                && a.getItem() != null
+                && a.isItemEqual(b)
+                && ItemStack.areItemStackTagsEqual(a, b);
+    }
+
+    /** Number of incoming items a single inventory slot can accept. */
+    public static int room(ItemStack existing, ItemStack incoming, int limit) {
+        if (incoming == null || incoming.getItem() == null || incoming.stackSize <= 0) return 0;
+        if (existing == null) return Math.min(limit, incoming.getMaxStackSize());
+        if (!sameKind(existing, incoming)) return 0;
+        return Math.max(0, Math.min(limit, existing.getMaxStackSize()) - existing.stackSize);
+    }
+
     /**
      * A stack read from a tag the mod may not have written: nothing when it is empty or negative, at most a full stack.
      */
