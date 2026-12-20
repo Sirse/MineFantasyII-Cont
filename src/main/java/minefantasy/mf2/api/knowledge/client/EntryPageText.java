@@ -6,6 +6,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.util.StatCollector;
 
+import minefantasy.mf2.api.knowledge.InformationBase;
+
 public class EntryPageText extends EntryPage {
 
     /** Where the text starts on the page and how wide it runs. */
@@ -17,6 +19,14 @@ public class EntryPageText extends EntryPage {
 
     private final String paragraph;
     private Object[] additional;
+    private InformationBase feature;
+    private String fallback;
+
+    public EntryPageText whenDisabled(InformationBase feature, String fallback) {
+        this.feature = feature;
+        this.fallback = fallback;
+        return this;
+    }
 
     public EntryPageText(String paragraph, Object... additional) {
         this(paragraph);
@@ -29,9 +39,11 @@ public class EntryPageText extends EntryPage {
 
     /** The page's text, translated and with its markup turned into formatting codes. */
     public String getText() {
+        String key = feature != null && !feature.isEnabled(Minecraft.getMinecraft().thePlayer)
+                && StatCollector.canTranslate(fallback) ? fallback : paragraph;
         String local = additional != null && additional.length > 0
-                ? StatCollector.translateToLocalFormatted(paragraph, additional)
-                : StatCollector.translateToLocal(paragraph);
+                ? StatCollector.translateToLocalFormatted(key, additional)
+                : StatCollector.translateToLocal(key);
         return BookMarkup.parse(local);
     }
 

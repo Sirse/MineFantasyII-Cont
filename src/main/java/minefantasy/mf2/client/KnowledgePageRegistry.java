@@ -19,6 +19,10 @@ import minefantasy.mf2.recipe.ForgingRecipes;
 @SideOnly(Side.CLIENT)
 public class KnowledgePageRegistry {
 
+    private static EntryPageText staminaText(String key) {
+        return new EntryPageText(key).whenDisabled(KnowledgeListMF.stamina, key + ".noStamina");
+    }
+
     public static void registerPages() {
         registerStations();
         ItemStack pigiron = ComponentListMF.bar("PigIron");
@@ -129,9 +133,9 @@ public class KnowledgePageRegistry {
         KnowledgeListMF.combat.addPages(
                 new EntryPageText("knowledge.combat.1"),
                 new EntryPageText("knowledge.parry.info"),
-                new EntryPageText("knowledge.advparry.info"),
-                new EntryPageText("knowledge.poweratt.info"),
-                new EntryPageText("knowledge.dodge.info"),
+                staminaText("knowledge.advparry.info"),
+                staminaText("knowledge.poweratt.info"),
+                staminaText("knowledge.dodge.info"),
                 new EntryPageText("knowledge.armour.info"));
         KnowledgeListMF.craftArmourBasic.addPages(
                 new EntryPageText("knowledge.craftArmourBasic.1"),
@@ -518,7 +522,7 @@ public class KnowledgePageRegistry {
         KnowledgeListMF.climber.addPages(
                 new EntryPageText("knowledge.climber.1"),
                 new EntryPageRecipeAnvil(KnowledgeListMF.climbPickbR),
-                new EntryPageText("knowledge.climber.2"));
+                staminaText("knowledge.climber.2"));
         KnowledgeListMF.spyglass.addPages(
                 new EntryPageText("knowledge.spyglass.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.spyglassR));
@@ -676,7 +680,7 @@ public class KnowledgePageRegistry {
                 new EntryPageRecipeAnvil(KnowledgeListMF.cogPlateR));
 
         KnowledgeListMF.cogArmour.addPages(
-                new EntryPageText("knowledge.cogArmour.advantage"),
+                staminaText("knowledge.cogArmour.advantage"),
                 new EntryPageText("knowledge.cogArmour.advantage.2"),
                 new EntryPageText("knowledge.cogArmour.advantage.3"));
         KnowledgeListMF.cogArmour.addPages(
@@ -991,21 +995,21 @@ public class KnowledgePageRegistry {
                         new ItemStack(FoodListMF.saussage_raw),
                         new ItemStack(FoodListMF.saussage_cooked)));
         KnowledgeListMF.sandwitch.addPages(
-                new EntryPageText("knowledge.sandwitch.1"),
+                staminaText("knowledge.sandwitch.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.breadSliceR),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.sandwitchRecipe));
         KnowledgeListMF.sandwitchBig.addPages(
                 new EntryPageText("knowledge.sandwitchBig.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.sandwitchBigRecipe));
         KnowledgeListMF.meatpie.addPages(
-                new EntryPageText("knowledge.meatpie.1"),
+                staminaText("knowledge.meatpie.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.meatPieRecipe),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.pie_meat_uncooked),
                         new ItemStack(FoodListMF.pie_meat_cooked)),
                 new EntryPageRecipeBase(KnowledgeListMF.meatpieOut));
         KnowledgeListMF.shepardpie.addPages(
-                new EntryPageText("knowledge.shepardpie.1"),
+                staminaText("knowledge.shepardpie.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.shepardRecipe),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.pie_shepard_uncooked),
@@ -1047,26 +1051,26 @@ public class KnowledgePageRegistry {
                 new EntryPageText("knowledge.icing.2"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.icingRecipe));
         KnowledgeListMF.sweetroll.addPages(
-                new EntryPageText("knowledge.sweetroll.1"),
+                staminaText("knowledge.sweetroll.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.sweetrollRecipe),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.sweetroll_raw),
                         new ItemStack(FoodListMF.sweetroll_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.iceSR));
         KnowledgeListMF.cake.addPages(
-                new EntryPageText("knowledge.cake.1"),
+                staminaText("knowledge.cake.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.cakeR),
                 new EntryPageSmelting(new ItemStack(FoodListMF.cake_raw), new ItemStack(FoodListMF.cake_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.cakeI));
         KnowledgeListMF.carrotcake.addPages(
-                new EntryPageText("knowledge.carrotcake.1"),
+                staminaText("knowledge.carrotcake.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.carrotCakeR),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.cake_carrot_raw),
                         new ItemStack(FoodListMF.cake_carrot_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.carrotCakeI));
         KnowledgeListMF.chococake.addPages(
-                new EntryPageText("knowledge.chococake.1"),
+                staminaText("knowledge.chococake.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.chocoRecipe),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.chocoCakeR),
                 new EntryPageSmelting(
@@ -1074,27 +1078,27 @@ public class KnowledgePageRegistry {
                         new ItemStack(FoodListMF.cake_choc_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.chocoCakeI));
         KnowledgeListMF.bfcake.addPages(
-                new EntryPageText("knowledge.bfcake.1"),
+                staminaText("knowledge.bfcake.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.chocoRecipe),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.bfCakeR),
                 new EntryPageSmelting(new ItemStack(FoodListMF.cake_bf_raw), new ItemStack(FoodListMF.cake_bf_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.bfCakeI));
         KnowledgeListMF.berrypie.addPages(
-                new EntryPageText("knowledge.berrypie.1"),
+                staminaText("knowledge.berrypie.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.berryR),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.pie_berry_uncooked),
                         new ItemStack(FoodListMF.pie_berry_cooked)),
                 new EntryPageRecipeBase(KnowledgeListMF.berryOut));
         KnowledgeListMF.applepie.addPages(
-                new EntryPageText("knowledge.applepie.1"),
+                staminaText("knowledge.applepie.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.appleR),
                 new EntryPageSmelting(
                         new ItemStack(FoodListMF.pie_apple_uncooked),
                         new ItemStack(FoodListMF.pie_apple_cooked)),
                 new EntryPageRecipeBase(KnowledgeListMF.appleOut));
         KnowledgeListMF.eclair.addPages(
-                new EntryPageText("knowledge.eclair.1"),
+                staminaText("knowledge.eclair.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.eclairDoughR),
                 new EntryPageSmelting(new ItemStack(FoodListMF.eclair_raw), new ItemStack(FoodListMF.eclair_uniced)),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.chocoRecipe),

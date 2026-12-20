@@ -13,6 +13,7 @@ import minefantasy.mf2.api.knowledge.InformationPage;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.api.refine.Alloy;
 import minefantasy.mf2.api.rpg.SkillList;
+import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.item.food.FoodListMF;
 import minefantasy.mf2.item.list.*;
@@ -174,7 +175,8 @@ public class KnowledgeListMF {
                 0,
                 CustomToolListMF.standard_hammer,
                 (InformationBase) null)).registerStat().setUnlocked();
-        stamina = (new InformationBase("stamina", -3, 1, 0, Items.feather, craftCrafters)).registerStat().setUnlocked();
+        stamina = (new InformationBase("stamina", -3, 1, 0, Items.feather, craftCrafters))
+                .enabledWhen(() -> StaminaBar.isSystemActive).registerStat().setUnlocked();
         combat = (new InformationBase("combat", -5, 2, 0, Items.iron_sword, stamina)).registerStat().setUnlocked();
         craftArmourBasic = (new InformationBase(
                 "craftArmourBasic",
@@ -554,9 +556,11 @@ public class KnowledgeListMF {
                 CustomArmourListMF.standard_plate_helmet,
                 (InformationBase) null)).registerStat().setPage(mastery).addSkill(SkillList.combat, 10).setPerk();
         fitness = (new InformationBase("fitness", 1, 0, 0, ComponentListMF.dragon_heart, (InformationBase) null))
-                .registerStat().setPage(mastery).addSkill(SkillList.combat, 20).setPerk();
-        armourpro = (new InformationBase("armourpro", 2, -1, 0, Items.diamond_chestplate, fitness)).registerStat()
-                .setPage(mastery).addSkill(SkillList.combat, 60).setPerk();
+                .enabledWhen(() -> StaminaBar.isSystemActive).registerStat().setPage(mastery)
+                .addSkill(SkillList.combat, 20).setPerk();
+        armourpro = (new InformationBase("armourpro", 2, -1, 0, Items.diamond_chestplate, fitness))
+                .enabledWhen(() -> StaminaBar.isSystemActive).registerStat().setPage(mastery)
+                .addSkill(SkillList.combat, 60).setPerk();
         parrypro = (new InformationBase("parrypro", -2, -1, 0, Items.iron_sword, toughness)).registerStat()
                 .setPage(mastery).addSkill(SkillList.combat, 20).setPerk();
         counteratt = (new InformationBase("counteratt", -1, -2, 0, CustomToolListMF.standard_waraxe, parrypro))

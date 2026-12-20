@@ -1,7 +1,5 @@
 package minefantasy.mf2.network.packet;
 
-import java.util.ArrayList;
-
 import net.minecraft.entity.player.EntityPlayer;
 
 import io.netty.buffer.ByteBuf;
@@ -34,20 +32,28 @@ public class KnowledgePacket extends PacketMF {
      */
     static void apply(ByteBuf packet, EntityPlayer player) {
         int size = InformationList.knowledgeList.size();
-        ArrayList<Object[]> completed = new ArrayList<>();
-        for (int a = 0; a < size; a++) {
-            boolean unlocked = packet.readBoolean();
-            int artefactCount = packet.readInt();
-
-            InformationBase base = InformationList.knowledgeList.get(a);
-            if (base != null) {
-                completed.add(new Object[] { base, unlocked, artefactCount });
-            }
+        // Older servers only sent the five-byte progress records.
+        int bytes = packet.readableBytes();
+        if (bytes != size * 5 && bytes != size * 6) return;
+        boolean[] unlocked = new boolean[size];
+        int[] counts = new int[size];
+        for (int i = 0; i < size; i++) {
+            int flag = packet.readUnsignedByte();
+            if (flag > 1) return;
+            unlocked[i] = flag == 1;
+            counts[i] = packet.readInt();
+            if (counts[i] < 0) return;
         }
-        for (Object[] entry : completed) {
-            InformationBase base = (InformationBase) entry[0];
-            ResearchLogic.setArtefactCount(base.getUnlocalisedName(), player, (Integer) entry[2]);
-            ResearchLogic.setUnlocked(player, base, (Boolean) entry[1]);
+        byte[] disabled = new byte[packet.readableBytes()];
+        packet.readBytes(disabled);
+        for (byte flag : disabled) {
+            if (flag != 0 && flag != 1) return;
+        }
+        player.getEntityData().setByteArray(ResearchLogic.DISABLED, disabled);
+        for (int i = 0; i < size; i++) {
+            InformationBase base = InformationList.knowledgeList.get(i);
+            ResearchLogic.setArtefactCount(base.getUnlocalisedName(), player, counts[i]);
+            ResearchLogic.setUnlocked(player, base, unlocked[i]);
         }
     }
 
@@ -64,6 +70,9 @@ public class KnowledgePacket extends PacketMF {
             InformationBase base = InformationList.knowledgeList.get(a);
             packet.writeBoolean(ResearchLogic.hasInfoUnlocked(user, base));
             packet.writeInt(ResearchLogic.getArtefactCount(base.getUnlocalisedName(), user));
+        }
+        for (InformationBase base : InformationList.knowledgeList) {
+            packet.writeBoolean(!base.isEnabled(user));
         }
     }
 }

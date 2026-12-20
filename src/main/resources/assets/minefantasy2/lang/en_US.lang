@@ -1492,10 +1492,13 @@ knowledge.parry.info=$hParrying and Blocking$r^When holding right-click on most 
 
 
 knowledge.advparry.info=$hParrying abilities$r^When a parry succeeds: if you're holding shift, you will lunge forward, and even past an attacker, throwing them your way. This consumes stamina but timed right, can change the battlefield to your favor. It is also possible to do this while jumping.
+knowledge.advparry.info.noStamina=$hParrying abilities$r^When a parry succeeds: if you're holding shift, you will lunge forward, and even past an attacker, throwing them your way. Timed right, this can change the battlefield to your favor. It is also possible to do this while jumping.
 
 knowledge.poweratt.info=$hPower attacks$r^If you hold sneak and attack while falling down, you will attempt a power attack. A power attack costs stamina, but when it succeeds will double damage and bypass through a blocking target. This can be interrupted if attacked just before the attempt.
+knowledge.poweratt.info.noStamina=$hPower attacks$r^If you hold sneak and attack while falling down, you will attempt a power attack. A successful power attack doubles damage and bypasses blocks. This can be interrupted if attacked just before the attempt.
 
 knowledge.dodge.info=$hDodge$r^In many situations, it's better to avoid being hit altogether. If you jump to the sides or back while blocking, you will leap quickly. This, however, cannot be done in heavy armor.
+knowledge.dodge.info.noStamina=$hDodge$r^Jump sideways or backwards while blocking to dodge an attack. Heavy armor prevents dodging.
 
 knowledge.armour.info=$hArmor Selection$r^There are three main types of armor: Light, Medium and Heavy. If you rely more on avoidance and skill, use Light; if you want more protection, rely on Heavy; use Medium for a mix of both.
 
@@ -1910,6 +1913,7 @@ knowledge.climber=Climbing Pick
 knowledge.climber.desc=Getting up there
 knowledge.climber.1=It's getting a bit awkward having to go around mountains and find stairways up the slopes, especially so if you just fell 50 blocks down a cave. A climbing pick allows you to grapple solid blocks - only complete ones can be grappled, though (such as stone and grass).
 knowledge.climber.2=Using this properly can be tricky. First off, hold down right-click on a block you're right up against (you can also do blocks above that). Then hit left-click to pull yourself up, holding shift and left clicking goes down. It is possible to climb sideways, and up overhangs, but is even more difficult.
+knowledge.climber.2.noStamina=Hold right-click on a nearby block, then left-click to pull yourself up. Sneak and left-click to descend. You can also climb sideways or over an overhang.
 
 knowledge.spyglass=Spyglass
 knowledge.spyglass.desc=Yonder!
@@ -2062,6 +2066,7 @@ knowledge.cogArmour.armour=$hPlating$r^To add plating, you need to craft the ful
 //Armour Recipe
 knowledge.cogArmour.fuel=$hRefueling$r^Cogwork armor only takes refined fuels (coke or magma cream). Right-click the suit to add fuel.^The heavier the armor on the suit, the faster fuel decays.
 knowledge.cogArmour.advantage=$hAdvantages$r^An unarmored suit can give immunity to smoke, remove fall damage, increase attack damage, and eliminate stamina decay.
+knowledge.cogArmour.advantage.noStamina=$hAdvantages$r^An unarmored suit can give immunity to smoke, remove fall damage and increase attack damage.
 knowledge.cogArmour.advantage.2=When fitted with plating: the suit is sealed, and you will gain a substantial armor bonus, along with the ability to breathe underwater. The suit also removes poison/wither damage and makes the wearer immune to fire.
 knowledge.cogArmour.advantage.3=The armor can still take damage from fire depending on its melting point, mind - and while higher durability tiers make the armor last longer, the plating must be removed at a cogwork station for repair.
 knowledge.cogArmour.disadvantage=When wearing cogwork, you cannot jump far, but are able to walk up single-block steps; your movement is also much slower, and you are unable to sneak.
@@ -2155,6 +2160,7 @@ knowledge.saussage.1=When rationing meats into jerky, you tend to sacrifice plea
 knowledge.sandwitch=Sandwiches
 knowledge.sandwitch.desc=Simple
 knowledge.sandwitch.1=A piece of meat inbetween some bread, how could you not have known this before! Sandwiches, though not stackable, can be eaten twice.
+knowledge.sandwitch.1.noStamina=Meat between two slices of bread. Sandwiches do not stack, but each one lasts for two bites.
 
 knowledge.sandwitchBig=Big Sandwich
 knowledge.sandwitchBig.desc=Extra long
@@ -2163,10 +2169,12 @@ knowledge.sandwitchBig.1=You can now make sandwiches out of whole loaves of brea
 knowledge.meatpie=Meat Pie
 knowledge.meatpie.desc=Hearty and filling
 knowledge.meatpie.1=What's better than putting meat in a pie? Meat pies are filling and give a high stamina buff. Place the pie block and right-click with a knife to cut a slice.
+knowledge.meatpie.1.noStamina=What's better than putting meat in a pie? Meat pies are filling. Place the pie block and right-click with a knife to cut a slice.
 
 knowledge.shepardpie=Shepherd's Pie
 knowledge.shepardpie.desc=You can eat it if you're not a shepherd too
 knowledge.shepardpie.1=Even better than a meat pie, now with potato! And a bigger stamina buff. Place the pie block and right-click with a knife to cut a slice.
+knowledge.shepardpie.1.noStamina=Even better than a meat pie, now with potato! Place the pie block and right-click with a knife to cut a slice.
 
 knowledge.salt=Salt
 knowledge.salt.desc=A little extra
@@ -2195,34 +2203,42 @@ knowledge.icing.2=Some food just isn't quite complete without icing. Icing is us
 knowledge.sweetroll=Sweet Roll
 knowledge.sweetroll.desc=Let me guess...
 knowledge.sweetroll.1=Sweet Rolls are a sugary treat anyone can enjoy. Eating one of these, though not that filling, restores stamina and gives stamina regen. They can also be eaten twice.
+knowledge.sweetroll.1.noStamina=Sweet Rolls are a sugary treat anyone can enjoy. Each roll can be eaten twice.
 
 knowledge.eclair=Eclair
 knowledge.eclair.desc=Fancy
 knowledge.eclair.1=Now you're just showing off... But some of us just can't do without the fanciest of sweeties...^These little heart attacks in a pastry can be eaten 4 times.
+knowledge.eclair.1.noStamina=A pastry for anyone with a sweet tooth. Each éclair lasts for four bites.
 
 knowledge.cake=Cake
 knowledge.cake.desc=Made the RIGHT way!
 knowledge.cake.1=A big cake. Restores stamina and gives stamina regen. Place the cake block and right-click with a knife to cut a slice.
+knowledge.cake.1.noStamina=A big cake. Place the cake block and right-click with a knife to cut a slice.
 
 knowledge.carrotcake=Carrot Cake
 knowledge.carrotcake.desc=Kind of healthy...
 knowledge.carrotcake.1=Standard cake with carrots in it. Restores stamina and gives stamina regen that lasts longer. Place the cake block and right-click with a knife to cut a slice.
+knowledge.carrotcake.1.noStamina=Standard cake with carrots in it. Place the cake block and right-click with a knife to cut a slice.
 
 knowledge.chococake=Chocolate Cake
 knowledge.chococake.desc=Decadent
 knowledge.chococake.1=Dense with chocolate. Restores stamina and gives a faster stamina regen. Place the cake block and right-click with a knife to cut a slice.
+knowledge.chococake.1.noStamina=Dense with chocolate. Place the cake block and right-click with a knife to cut a slice.
 
 knowledge.bfcake=Black Forest Cake
 knowledge.bfcake.desc=Fancy
 knowledge.bfcake.1=Layers of chocolate and fresh berries. Restores large amounts of stamina and gives fast stamina regen for longer. Place the cake block and right-click with a knife to cut a slice.
+knowledge.bfcake.1.noStamina=Layers of chocolate and fresh berries. Place the cake block and right-click with a knife to cut a slice.
 
 knowledge.berrypie=Berry Pie
 knowledge.berrypie.desc=Simple dessert
 knowledge.berrypie.1=Berries are nice and juicy, but you may want to do something with them. Berry pies restore some stamina and give a stamina regen buff for a short time. Place the pie block and right-click with a knife to cut a slice.
+knowledge.berrypie.1.noStamina=Berries are nice and juicy, but you may want to do something with them. Place the pie block and right-click with a knife to cut a slice.
 
 knowledge.applepie=Apple Pie
 knowledge.applepie.desc=Simple dessert
 knowledge.applepie.1=Similar to berry pies, only with slightly better effects. Apple pies restore some stamina and give a stamina regen buff for a short time. Place the pie block and right-click with a knife to cut a slice.
+knowledge.applepie.1.noStamina=An apple pie with a sweet fruit filling. Place the pie block and right-click with a knife to cut a slice.
 
 knowledge.cheese=Cheese
 knowledge.cheese.desc=Solid dairy

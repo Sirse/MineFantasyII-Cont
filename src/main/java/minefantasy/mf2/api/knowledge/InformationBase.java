@@ -2,6 +2,7 @@ package minefantasy.mf2.api.knowledge;
 
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 import net.minecraft.block.Block;
 import net.minecraft.entity.player.EntityPlayer;
@@ -27,7 +28,31 @@ public class InformationBase {
     public final ItemStack theItemStack;
     private final String description;
     private final String idName;
-    public int ID;
+    public int ID = -1;
+    private BooleanSupplier enabled;
+
+    /** Keep the entry registered so saves and network IDs survive configuration changes. */
+    public InformationBase enabledWhen(BooleanSupplier condition) {
+        enabled = condition;
+        return this;
+    }
+
+    public boolean isEnabled(EntityPlayer player) {
+        if (enabled == null) return true;
+        if (player.worldObj.isRemote && ID >= 0) {
+            byte[] disabled = player.getEntityData().getByteArray(ResearchLogic.DISABLED);
+            if (ID < disabled.length) return disabled[ID] == 0;
+        }
+        return enabled.getAsBoolean();
+    }
+
+    /** Bypass hidden nodes without changing the registered tree. */
+    public InformationBase visibleParent(EntityPlayer player) {
+        InformationBase parent = parentInfo;
+        while (parent != null && !parent.isEnabled(player)) parent = parent.parentInfo;
+        return parent;
+    }
+
     public String[] requirements;
     /**
      * Returns the fully description of the achievement - ready to be displayed on screen.

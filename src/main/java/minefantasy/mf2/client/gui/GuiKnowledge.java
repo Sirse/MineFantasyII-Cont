@@ -34,6 +34,7 @@ import minefantasy.mf2.api.knowledge.InformationList;
 import minefantasy.mf2.api.knowledge.InformationPage;
 import minefantasy.mf2.api.knowledge.ResearchAvailability;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
+import minefantasy.mf2.api.knowledge.ResearchTree;
 import minefantasy.mf2.api.knowledge.client.BookSearch;
 import minefantasy.mf2.api.rpg.RPGElements;
 import minefantasy.mf2.api.rpg.Skill;
@@ -236,17 +237,21 @@ public class GuiKnowledge extends GuiScreen {
     private final BookSearch<InformationBase> search = new BookSearch<InformationBase>(this::find);
     /** What the search's finds depend on besides the query, worked out once a frame: language and what is known. */
     private Object searchStamp = "";
-    private LinkedList<InformationBase> informationList = new LinkedList<InformationBase>();
-    private EntityPlayer player;
+    private final EntityPlayer player;
+    private ResearchTree tree;
+    private Object availability;
 
     public GuiKnowledge(EntityPlayer user) {
         this.player = user;
-        informationList.clear();
-        for (Object info : InformationList.knowledgeList) {
-            if (!InformationPage.isInfoInPages((InformationBase) info)) {
-                informationList.add((InformationBase) info);
-            }
-        }
+        refreshTree();
+    }
+
+    private void refreshTree() {
+        Object current = player.getEntityData().getTag(ResearchLogic.DISABLED);
+        if (tree != null && availability == current) return;
+        availability = current;
+        tree = new ResearchTree(player);
+        if (pinned != null && !pinned.isEnabled(player)) pinned = null;
     }
 
     /** The view with Getting Started near the middle, where the book opens and the home key returns. */
@@ -281,10 +286,6 @@ public class GuiKnowledge extends GuiScreen {
     /** How many categories there are, the basics included; ribbon i shows page i - 1. */
     private static int categoryCount() {
         return InformationPage.getInfoPages().size() + 1;
-    }
-
-    private static List<InformationBase> entriesOf(int page, List<InformationBase> basics) {
-        return page == -1 ? basics : InformationPage.getInfoPage(page).getInfoList();
     }
 
     /** The category ribbons, basics first, and the ribbon at the top that closes the book. */
@@ -519,12 +520,12 @@ public class GuiKnowledge extends GuiScreen {
 
     /** Pins an entry and glides the map to it, turning to its category first when it is in another. */
     private void goTo(InformationBase entry) {
-        if (entry == null) {
+        if (entry == null || !entry.isEnabled(player)) {
             return;
         }
-        if (!entriesOf(currentPage, informationList).contains(entry)) {
+        if (!tree.page(currentPage).contains(entry)) {
             for (int page = -1; page < categoryCount() - 1; page++) {
-                if (entriesOf(page, informationList).contains(entry)) {
+                if (tree.page(page).contains(entry)) {
                     currentPage = page;
                     break;
                 }
@@ -609,7 +610,7 @@ public class GuiKnowledge extends GuiScreen {
     private List<InformationBase> find(String query) {
         List<InformationBase> found = new LinkedList<InformationBase>();
         String wanted = query.toLowerCase(Locale.ROOT);
-        for (InformationBase entry : InformationList.knowledgeList) {
+        for (InformationBase entry : tree.all()) {
             boolean named = ResearchLogic.hasInfoUnlocked(player, entry)
                     || ResearchLogic.func_150874_c(player, entry) < HIDDEN_DEPTH;
             if (named && EnumChatFormatting.getTextWithoutFormattingCodes(entry.getDisplayName())
@@ -653,7 +654,7 @@ public class GuiKnowledge extends GuiScreen {
      */
     private float[] categoryBox(boolean shownOnly) {
         int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE;
-        for (InformationBase entry : entriesOf(currentPage, informationList)) {
+        for (InformationBase entry : tree.page(currentPage)) {
             if (shownOnly && !ResearchLogic.hasInfoUnlocked(player, entry)
                     && ResearchLogic.func_150874_c(player, entry) > HIDDEN_DEPTH) {
                 continue;
@@ -678,7 +679,8 @@ public class GuiKnowledge extends GuiScreen {
         handleZoom(mx, my);
         targetViewX = MathHelper.clamp_double(targetViewX, VIEW_MIN_X, VIEW_MAX_X - 1);
         targetViewY = MathHelper.clamp_double(targetViewY, VIEW_MIN_Y, VIEW_MAX_Y - 1);
-        searchStamp = this.mc.gameSettings.language + ":" + known(InformationList.knowledgeList);
+        refreshTree();
+        searchStamp = this.mc.gameSettings.language + ":" + known(tree.all()) + ":" + tree.hashCode();
         updateButtons();
 
         this.drawDefaultBackground();
@@ -783,7 +785,7 @@ public class GuiKnowledge extends GuiScreen {
 
         int mapX = mapLeft();
         int mapY = mapTop();
-        List<InformationBase> entries = entriesOf(currentPage, informationList);
+        List<InformationBase> entries = tree.page(currentPage);
 
         // The book lies under everything and writes no depth, so the map's items still sort among themselves
         GL11.glDisable(GL11.GL_DEPTH_TEST);
@@ -869,11 +871,12 @@ public class GuiKnowledge extends GuiScreen {
         Set<InformationBase> lit = litLinks();
         long now = Minecraft.getSystemTime();
         for (InformationBase entry : entries) {
-            if (entry.parentInfo == null || !entries.contains(entry.parentInfo)
+            InformationBase parent = entry.visibleParent(player);
+            if (parent == null || !entries.contains(parent)
                     || ResearchLogic.func_150874_c(player, entry) > HIDDEN_DEPTH) {
                 continue;
             }
-            Link link = new Link(entry, scrollX, scrollY);
+            Link link = new Link(entry, parent, scrollX, scrollY);
             boolean distant = ResearchLogic.func_150874_c(player, entry) > LINKS_DEPTH;
             ResearchAvailability state = ResearchAvailability.of(player, entry);
             int colour = distant ? LINK_DISTANT : LINK_LOCKED;
@@ -912,8 +915,8 @@ public class GuiKnowledge extends GuiScreen {
         }
         if (highlighted != null) {
             lit.add(highlighted);
-            for (InformationBase entry : InformationList.knowledgeList) {
-                if (entry.parentInfo == highlighted) {
+            for (InformationBase entry : tree.all()) {
+                if (entry.visibleParent(player) == highlighted) {
                     lit.add(entry);
                 }
             }
@@ -1036,12 +1039,12 @@ public class GuiKnowledge extends GuiScreen {
     }
 
     /** The entry and every entry above it, up to its root; null when nothing is under the mouse. */
-    private static Set<InformationBase> branchOf(InformationBase entry) {
+    private Set<InformationBase> branchOf(InformationBase entry) {
         if (entry == null) {
             return null;
         }
         Set<InformationBase> branch = new HashSet<InformationBase>();
-        for (InformationBase at = entry; at != null && branch.add(at); at = at.parentInfo) {}
+        for (InformationBase at = entry; at != null && branch.add(at); at = at.visibleParent(player)) {}
         return branch;
     }
 
@@ -1080,7 +1083,7 @@ public class GuiKnowledge extends GuiScreen {
 
     /** How brightly a child of the learned entry flashes now: from the moment the running light reaches it. */
     private float childFlash(InformationBase entry, long now) {
-        if (ceremony == null || entry.parentInfo != ceremony) {
+        if (ceremony == null || entry.visibleParent(player) != ceremony) {
             return 0F;
         }
         long since = now - ceremonyStart - RUN_START_MS - RUN_MS;
@@ -1114,8 +1117,8 @@ public class GuiKnowledge extends GuiScreen {
             float run = (elapsed - RUN_START_MS) / (float) RUN_MS;
             if (run >= 0 && run <= 1) {
                 for (InformationBase child : entries) {
-                    if (child.parentInfo == ceremony) {
-                        float[] at = new Link(child, scrollX, scrollY).pointAt(run);
+                    if (child.visibleParent(player) == ceremony) {
+                        float[] at = new Link(child, ceremony, scrollX, scrollY).pointAt(run);
                         shine(at[0], at[1], 14, SPARK, 1F);
                     }
                 }
@@ -1147,7 +1150,7 @@ public class GuiKnowledge extends GuiScreen {
     protected void drawLeftPage() {
         int x = folioLeft() + TEXT_LEFT;
         int top = folioTop();
-        List<InformationBase> entries = entriesOf(currentPage, informationList);
+        List<InformationBase> entries = tree.page(currentPage);
 
         linkLines.clear();
         // The same head and foot over the overview and over a card, so only what is between them changes
@@ -1216,7 +1219,7 @@ public class GuiKnowledge extends GuiScreen {
         List<Bar> bars = new ArrayList<Bar>();
         int colour = ribbonColour(currentPage + 1);
         if (currentPage < 0) {
-            List<InformationBase> all = InformationList.knowledgeList;
+            List<InformationBase> all = tree.all();
             int known = known(all);
             bars.add(
                     new Bar(
@@ -1279,8 +1282,8 @@ public class GuiKnowledge extends GuiScreen {
      */
     private List<InformationBase> opensOf(InformationBase entry) {
         List<InformationBase> opens = new LinkedList<InformationBase>();
-        for (InformationBase child : InformationList.knowledgeList) {
-            if (child.parentInfo == entry && ResearchLogic.func_150874_c(player, child) <= HIDDEN_DEPTH) {
+        for (InformationBase child : tree.all()) {
+            if (child.visibleParent(player) == entry && ResearchLogic.func_150874_c(player, child) <= HIDDEN_DEPTH) {
                 opens.add(child);
             }
         }
@@ -1411,9 +1414,8 @@ public class GuiKnowledge extends GuiScreen {
         // What comes after the description, worked out first so the description takes only the room that is left
         String[] requirements = entry.getRequiredSkills();
         List<InformationBase> before = new LinkedList<InformationBase>();
-        if (entry.parentInfo != null && !ResearchLogic.hasInfoUnlocked(player, entry.parentInfo)) {
-            before.add(entry.parentInfo);
-        }
+        InformationBase parent = entry.visibleParent(player);
+        if (parent != null && !ResearchLogic.hasInfoUnlocked(player, parent)) before.add(parent);
         List<InformationBase> opens = hidden ? new LinkedList<InformationBase>() : opensOf(entry);
         int below = (requirements == null ? 0 : requirements.length * 9) + listHeight(before.size(), 1)
                 + listHeight(opens.size(), OPENS_SHOWN);
@@ -1452,8 +1454,8 @@ public class GuiKnowledge extends GuiScreen {
      */
     private void drawLearnable(int x, int y) {
         List<InformationBase> learnable = new LinkedList<InformationBase>();
-        List<InformationBase> here = entriesOf(currentPage, informationList);
-        for (InformationBase entry : InformationList.knowledgeList) {
+        List<InformationBase> here = tree.page(currentPage);
+        for (InformationBase entry : tree.all()) {
             if (ResearchAvailability.of(player, entry) == ResearchAvailability.BUYABLE) {
                 if (here.contains(entry)) {
                     learnable.add(0, entry);
@@ -1636,7 +1638,7 @@ public class GuiKnowledge extends GuiScreen {
                 BookRibbon.drawCloth(frame, y, out, ribbonColour(i), this.zLevel);
                 continue;
             }
-            List<InformationBase> entries = entriesOf(i - 1, informationList);
+            List<InformationBase> entries = tree.page(i - 1);
             InformationBase first = i == 0 ? KnowledgeListMF.gettingStarted : entries.isEmpty() ? null : entries.get(0);
             if (first != null && first.theItemStack != null) {
                 GL11.glPushMatrix();
@@ -1718,7 +1720,7 @@ public class GuiKnowledge extends GuiScreen {
         if (page == -2) {
             return;
         }
-        List<InformationBase> entries = entriesOf(page, informationList);
+        List<InformationBase> entries = tree.page(page);
         List<String> lines = new LinkedList<String>();
         lines.add(InformationPage.getTitle(page));
         lines.add(EnumChatFormatting.GRAY + learnedCount(entries));
@@ -1813,11 +1815,11 @@ public class GuiKnowledge extends GuiScreen {
 
         final int parentX, parentY, childX, childY;
 
-        Link(InformationBase child, int scrollX, int scrollY) {
+        Link(InformationBase child, InformationBase parent, int scrollX, int scrollY) {
             this.childX = child.displayColumn * CELL - scrollX + 11;
             this.childY = child.displayRow * CELL - scrollY + 11;
-            this.parentX = child.parentInfo.displayColumn * CELL - scrollX + 11;
-            this.parentY = child.parentInfo.displayRow * CELL - scrollY + 11;
+            this.parentX = parent.displayColumn * CELL - scrollX + 11;
+            this.parentY = parent.displayRow * CELL - scrollY + 11;
         }
 
         /** Draws the path as a line of the given width, centred on it. */

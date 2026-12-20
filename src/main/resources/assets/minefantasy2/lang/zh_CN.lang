@@ -1492,10 +1492,13 @@ knowledge.parry.info=$h招架和格挡$r^你拿着武器时，按住右键即可
 
 
 knowledge.advparry.info=$h招架能力$r^当你招架成功后，如果你按着shift键，你会前冲一步，有时会把敌人甩在后面。虽说很费耐力，但善于运用此道的人，会用它来改变战场的局势。此外，跳跃时也可发动此技能。
+knowledge.advparry.info.noStamina=$h招架能力$r^当你招架成功后，如果你按着shift键，你会前冲一步，有时会把敌人甩在后面。善于运用此道的人，会用它来改变战场的局势。此外，跳跃时也可发动此技能。
 
 knowledge.poweratt.info=$h重击$r^当你在你潜行状态，来一次信仰之跃，期间进行攻击的话，你会尝试发动一次重击。这会消耗耐力，但一旦成功就会对敌人造成双倍伤害并且无视格挡。但是如果你攻击的太早，那么重击可能会被打断。
+knowledge.poweratt.info.noStamina=$h重击$r^当你在你潜行状态，来一次信仰之跃，期间进行攻击的话，你会尝试发动一次重击。一旦成功就会对敌人造成双倍伤害并且无视格挡。但是如果你攻击的太早，那么重击可能会被打断。
 
 knowledge.dodge.info=$h闪避$r^在很多情况下，完全躲开攻击是更好的战术。当你在格挡时往两边或后面跳跃，会快速飞跃。这会消耗耐力并且无法在装备重甲时使用。
+knowledge.dodge.info.noStamina=$h闪避$r^在很多情况下，完全躲开攻击是更好的战术。当你在格挡时往两边或后面跳跃，会快速飞跃。装备重甲时无法使用此技能。
 
 knowledge.armour.info=$h盔甲选择$r^有三种主要类型的盔甲：轻型、中型和重型。如果你比较依靠回避和技巧，使用轻甲；如果你想要更多的保护，使用重型；轻重混搭，使用中型。
 
@@ -1910,6 +1913,7 @@ knowledge.climber=登山镐
 knowledge.climber.desc=从这上去！
 knowledge.climber.1=爬山时不得不找到一条斜坡的情况很尴尬，特别是当你掉入50米深的洞穴时。登山镐可使你抓住固体方块，只有完整的方块 (如石头和草方块) 可被抓住。
 knowledge.climber.2=这个物品比较难操作。首先，按住右键点击你正对的方块 (也可以选择选择更上面的方块) 。然后，左键将方块往自己这里拉，按住Shift然后用左键点击往下爬。可以往左右爬 ，也可以向上和向侧面突出 ，但是很困难。
+knowledge.climber.2.noStamina=这个物品比较难操作。首先，按住右键点击你正对的方块 (也可以选择选择更上面的方块) 。然后，左键将方块往自己这里拉，按住Shift然后用左键点击往下爬。可以往左右爬 ，也可以向上和向侧面突出 ，但是很困难。
 
 knowledge.spyglass=望远镜
 knowledge.spyglass.desc=在远处！
@@ -2062,6 +2066,7 @@ knowledge.cogArmour.armour=$h外骨骼装甲$r^为了给外骨骼添加额外的
 //Armour Recipe
 knowledge.cogArmour.fuel=$h填充燃料$r^机甲只能使用精炼燃料(焦炭或者岩浆膏)来供能。拿着燃料右击机甲进行填充。^外骨骼套上的装甲越重，燃料消耗的就越快。
 knowledge.cogArmour.advantage=$h优势$r^一套没有装备外骨骼装甲的机甲可以提供对烟雾的免疫力，抵消摔落伤害，增加攻击伤害同时消除精力消耗。
+knowledge.cogArmour.advantage.noStamina=$h优势$r^一套没有装备外骨骼装甲的机甲可以提供对烟雾的免疫力，抵消摔落伤害，增加攻击伤害。
 knowledge.cogArmour.advantage.2=装备上装甲后：此时机甲被密封，你会得到巨额的护甲值奖励并且可以在水下呼吸。此时机甲也可以消除中毒/凋零伤害，并使穿戴者对火焰免疫。 
 knowledge.cogArmour.advantage.3=装甲依旧会根据其熔点高低承受火焰伤害，同理更高的耐久等级会使装甲坚持更久。在这之后外骨骼装甲必须在合成站卸下并进行维修。
 knowledge.cogArmour.disadvantage=穿着机甲的时候，你无法跳跃，但是能够直接走上一格高的方块，你的移动速度也会变得很慢，并且不能潜行。
@@ -2155,6 +2160,7 @@ knowledge.saussage.1=当用肉制作肉干时，你倾向于为了实用性牺�
 knowledge.sandwitch=三明治
 knowledge.sandwitch.desc=简单的
 knowledge.sandwitch.1=一块肉和一些面包的混合物，你怎么会不知道？！三明治虽然不可堆叠但是可以食用两次。
+knowledge.sandwitch.1.noStamina=一块肉和一些面包的混合物，你怎么会不知道？！三明治虽然不可堆叠但是可以食用两次。
 
 knowledge.sandwitchBig=超大三明治
 knowledge.sandwitchBig.desc=加长
@@ -2163,10 +2169,12 @@ knowledge.sandwitchBig.1=你现在可以把更多馅料加入面包里制作三�
 knowledge.meatpie=肉馅饼
 knowledge.meatpie.desc=丰富的馅料
 knowledge.meatpie.1=有什么比把肉放在馅饼里更好？没有！肉馅饼可以提供高耐力buff。可将馅饼放到地上并用刀右击将其切片。
+knowledge.meatpie.1.noStamina=肉馅饼很管饱。放在地上后，用刀右击即可切片。
 
 knowledge.shepardpie=马铃薯派
 knowledge.shepardpie.desc=大众小吃
 knowledge.shepardpie.1=加入了马铃薯，比肉馅饼更棒！提供更强的耐力buff。可将派放到地上并用刀右击将其切片。
+knowledge.shepardpie.1.noStamina=加入了马铃薯，比肉馅饼更棒！放在地上后，用刀右击即可切片。
 
 knowledge.salt=盐
 knowledge.salt.desc=多一点点
@@ -2195,34 +2203,42 @@ knowledge.icing.2=一些食物没有了糖就显得不完美了。糖用于制�
 knowledge.sweetroll=甜甜圈
 knowledge.sweetroll.desc=让我猜猜看……
 knowledge.sweetroll.1=甜甜圈能使很多人满足。吃点它，即使它不回复耐力或给予耐力提升效果。甜甜圈可以食用两次。
+knowledge.sweetroll.1.noStamina=甜甜圈能使很多人满足。甜甜圈可以食用两次。
 
 knowledge.eclair=泡芙
 knowledge.eclair.desc=花式小吃
 knowledge.eclair.1=现在你在张扬……但是这些还是无法与那些华丽的甜食比较……^这些小点心可以食用四次。
+knowledge.eclair.1.noStamina=现在你在张扬……但是这些还是无法与那些华丽的甜食比较……^这些小点心可以食用四次。
 
 knowledge.cake=蛋糕
 knowledge.cake.desc=用**正确**的方式制作！
 knowledge.cake.1=一个大蛋糕。恢复一些耐力并附有一个短时间的耐力提升buff。将派放到地上并用刀右击将其切片。可将蛋糕放到地上并用刀右击将其切片。
+knowledge.cake.1.noStamina=一个大蛋糕。放在地上后，用刀右击即可切片。
 
 knowledge.carrotcake=胡萝卜蛋糕
 knowledge.carrotcake.desc=有点健康……
 knowledge.carrotcake.1=蛋糕里加入了胡萝卜 。可以恢复一些耐力并附有一个短时间的耐力提升buff。可将派放到地上并用刀右击将其切片。
+knowledge.carrotcake.1.noStamina=加入了胡萝卜的蛋糕。放在地上后，用刀右击即可切片。
 
 knowledge.chococake=巧克力蛋糕
 knowledge.chococake.desc=好吃得要死
 knowledge.chococake.1=巧克力蛋糕可以恢复一些耐力并附有一个短时间的耐力提升buff。可将蛋糕放到地上并用刀右击将其切片。
+knowledge.chococake.1.noStamina=浓郁的巧克力蛋糕。放在地上后，用刀右击即可切片。
 
 knowledge.bfcake=黑森林蛋糕
 knowledge.bfcake.desc=美味
 knowledge.bfcake.1=黑森林蛋糕可以恢复耐力并且可以让耐力消耗减小。可将蛋糕放到地上并用刀右击将其切片。
+knowledge.bfcake.1.noStamina=黑森林蛋糕。放在地上后，用刀右击即可切片。
 
 knowledge.berrypie=浆果派
 knowledge.berrypie.desc=简易的甜点
 knowledge.berrypie.1=浆果美味多汁，但你也许需要加工。浆果派可以恢复一些耐力并附有一个短时间的耐力提升buff。可将派放到地上并用刀右击将其切片。
+knowledge.berrypie.1.noStamina=用新鲜浆果做成的派。放在地上后，用刀右击即可切片。
 
 knowledge.applepie=苹果派
 knowledge.applepie.desc=简易的甜点
 knowledge.applepie.1=与浆果派类似，但恢复的耐力略少，不过会在一小时内提高耐力上限。可将派放到地上并用刀右击将其切片。
+knowledge.applepie.1.noStamina=用苹果做成的派。放在地上后，用刀右击即可切片。
 
 knowledge.cheese=奶酪
 knowledge.cheese.desc=固体奶酪

@@ -22,6 +22,8 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.knowledge.InformationBase;
 import minefantasy.mf2.api.knowledge.InformationList;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
+import minefantasy.mf2.api.rpg.RPGElements;
+import minefantasy.mf2.api.rpg.SkillList;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.decor.TileEntityRack;
@@ -29,6 +31,7 @@ import minefantasy.mf2.entity.EntityCogwork;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.list.ToolListMF;
+import minefantasy.mf2.knowledge.KnowledgeListMF;
 import minefantasy.mf2.mechanics.Dodging;
 
 /**
@@ -361,6 +364,44 @@ public class PacketAbuseTest {
             if (ResearchLogic.canPurchase(player, info)) return id;
         }
         return -1;
+    }
+
+    @GameTest
+    public static void staminaPerksRespectTheServerSwitchAndKeepProgress(GameTestHelper helper) {
+        try (Overrides overrides = new Overrides()
+                .set(() -> StaminaBar.isSystemActive, v -> StaminaBar.isSystemActive = v, false)) {
+            FakePlayer smith = player(helper, 1, 1, 1);
+            RPGElements.getSkill(smith, SkillList.combat.skillName).setInteger("level", 60);
+            ResearchRequest request = new ResearchRequest();
+            InformationBase fitness = KnowledgeListMF.fitness;
+            InformationBase armour = KnowledgeListMF.armourpro;
+            InformationBase combat = KnowledgeListMF.combat;
+            ResearchLogic.setUnlocked(smith, fitness, false);
+            ResearchLogic.setUnlocked(smith, armour, false);
+            assertFalse(KnowledgeListMF.stamina.isEnabled(smith));
+            assertSame(KnowledgeListMF.craftCrafters, combat.visibleParent(smith));
+            assertTrue(ResearchLogic.hasInfoUnlocked(smith, combat));
+            request.process(ints(fitness.ID), smith);
+            later(smith);
+            request.process(ints(armour.ID), smith);
+            StaminaBar.isSystemActive = true;
+            assertSame(KnowledgeListMF.stamina, combat.visibleParent(smith));
+            assertFalse(ResearchLogic.hasInfoUnlocked(smith, fitness));
+            assertFalse(ResearchLogic.hasInfoUnlocked(smith, armour));
+            later(smith);
+            request.process(ints(fitness.ID), smith);
+            later(smith);
+            request.process(ints(armour.ID), smith);
+            assertTrue(ResearchLogic.hasInfoUnlocked(smith, armour));
+            StaminaBar.isSystemActive = false;
+            assertFalse(ResearchLogic.hasInfoUnlocked(smith, "fitness"));
+            assertFalse(ResearchLogic.hasInfoUnlocked(smith, "armourpro"));
+            assertSame(fitness, InformationList.knowledgeList.get(fitness.ID));
+            StaminaBar.isSystemActive = true;
+            assertTrue(ResearchLogic.hasInfoUnlocked(smith, fitness));
+            assertTrue(ResearchLogic.hasInfoUnlocked(smith, armour));
+        }
+        helper.succeed();
     }
 
     /** Research that needs artefacts is bought by request only when the server allows research without them. */

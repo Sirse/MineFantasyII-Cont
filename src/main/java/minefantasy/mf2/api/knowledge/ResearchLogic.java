@@ -15,6 +15,7 @@ import minefantasy.mf2.network.packet.KnowledgePacket;
 
 public class ResearchLogic {
 
+    public static final String DISABLED = "MF2_DisabledResearch";
     public static final String KnowledgeNBT = "Knowledge";
     public static int knowledgelyr = 0;
 
@@ -56,7 +57,8 @@ public class ResearchLogic {
     }
 
     public static boolean hasInfoUnlocked(EntityPlayer player, InformationBase base) {
-        if (base.isPreUnlocked()) return base.parentInfo == null || hasInfoUnlocked(player, base.parentInfo);
+        if (!base.isEnabled(player)) return false;
+        if (base.isPreUnlocked()) return canUnlockInfo(player, base);
 
         NBTTagCompound nbt = getNBT(player);
         String basename = base.getUnlocalisedName();
@@ -108,7 +110,9 @@ public class ResearchLogic {
      * Returns true if the parent has been unlocked, or there is no parent
      */
     public static boolean canUnlockInfo(EntityPlayer player, InformationBase base) {
-        return base.parentInfo == null || hasInfoUnlocked(player, base.parentInfo);
+        if (!base.isEnabled(player)) return false;
+        InformationBase parent = base.visibleParent(player);
+        return parent == null || hasInfoUnlocked(player, parent);
     }
 
     @SideOnly(Side.CLIENT)
@@ -118,9 +122,9 @@ public class ResearchLogic {
         } else {
             int i = 0;
 
-            for (InformationBase knowledge1 = base.parentInfo; knowledge1 != null
+            for (InformationBase knowledge1 = base.visibleParent(player); knowledge1 != null
                     && !hasInfoUnlocked(player, knowledge1); ++i) {
-                knowledge1 = knowledge1.parentInfo;
+                knowledge1 = knowledge1.visibleParent(player);
             }
             return i;
         }

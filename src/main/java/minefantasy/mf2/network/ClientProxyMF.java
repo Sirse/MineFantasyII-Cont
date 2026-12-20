@@ -248,7 +248,8 @@ public class ClientProxyMF extends CommonProxyMF {
         }
         if (ID == 1) {
             if (x == 0) {// GuiAchievements
-                if (y >= 0) {
+                if (y >= 0 && y < InformationList.knowledgeList.size()
+                        && InformationList.knowledgeList.get(y).isEnabled(player)) {
                     return new GuiKnowledgeEntry(mc.currentScreen, InformationList.knowledgeList.get(y));
                 }
                 return new GuiKnowledge(player);

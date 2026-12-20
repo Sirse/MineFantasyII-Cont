@@ -105,7 +105,8 @@ public class TileEntityResearch extends TileEntityStation implements IBasicMetre
     private void addResearch(ArrayList<String> research, EntityPlayer user) {
         for (int id = 0; id < research.size(); id++) {
             InformationBase base = ResearchLogic.getResearch(research.get(id));
-            if (base != null && !ResearchLogic.alreadyUsedArtefact(user, base, items[0])
+            if (base != null && base.isEnabled(user)
+                    && !ResearchLogic.alreadyUsedArtefact(user, base, items[0])
                     && ResearchLogic.canPurchase(user, base)
                     && base.hasSkillsUnlocked(user)) {
                 int artefacts = ResearchArtefacts.useArtefact(items[0], base, user);
@@ -138,7 +139,7 @@ public class TileEntityResearch extends TileEntityStation implements IBasicMetre
 
         for (int id = 0; id < research.size(); id++) {
             InformationBase base = ResearchLogic.getResearch(research.get(id));
-            if (base != null && !ResearchLogic.alreadyUsedArtefact(user, base, items[0])) {
+            if (base != null && base.isEnabled(user) && !ResearchLogic.alreadyUsedArtefact(user, base, items[0])) {
                 if (ResearchLogic.canPurchase(user, base) && base.hasSkillsUnlocked(user)) {
                     return 1;
                 } else if (!ResearchLogic.hasInfoUnlocked(user, base)) {
