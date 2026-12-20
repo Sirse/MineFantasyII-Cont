@@ -15,7 +15,9 @@ import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.WeightedRandomChestContent;
 import net.minecraft.world.chunk.Chunk;
+import net.minecraftforge.common.ChestGenHooks;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
@@ -841,6 +843,64 @@ public class WorldProcessTest {
         pile.interact(user, user.getHeldItem(), false);
         assertEquals(3, pile.stackSize);
         assertTrue(chunk.isModified);
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void lastSackUsesItsOwnSlotAndRejectsCopies(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer player = Modders.fresh(helper, Modders.SMITH);
+            TestPos at = helper.absolute(1, 1, 1);
+            player.setPosition(at.x() + .5, at.y(), at.z() + .5);
+            ItemStack bag = new ItemStack(sack);
+            player.setCurrentItemOrArmor(0, bag);
+            fillBackpack(player);
+            sack.onItemRightClick(bag.copy(), world(), player);
+            assertFalse(player.isSwingInProgress);
+            assertEquals(0, dropped(seed));
+            assertSame(bag, player.getHeldItem());
+            ItemStack reward = sack.onItemRightClick(bag, world(), player);
+            assertEquals(0, bag.stackSize);
+            assertSame(player.getHeldItem(), reward);
+            assertSame(seed, reward.getItem());
+            assertEquals(8, reward.stackSize);
+            assertEquals(0, dropped(seed));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void emptyLootPoolLeavesTheSackUnopened(GameTestHelper helper) {
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        ItemStack bag = new ItemStack(sack);
+        user.setCurrentItemOrArmor(0, bag);
+        String pool = "minefantasy2.qa.qa_loot_sack";
+        WeightedRandomChestContent[] saved = ChestGenHooks.getInfo(pool).getItems(user.worldObj.rand);
+        assertEquals(1, saved.length);
+        ChestGenHooks.removeItem(pool, new ItemStack(seed));
+        try {
+            assertSame(bag, sack.onItemRightClick(bag, user.worldObj, user));
+            assertEquals(1, bag.stackSize);
+            assertFalse(user.isSwingInProgress);
+        } finally {
+            ChestGenHooks.addItem(pool, saved[0]);
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void creativeSackKeepsItsStackAndGivesOneRoll(GameTestHelper helper) {
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        user.capabilities.isCreativeMode = true;
+        ItemStack bag = new ItemStack(sack);
+        user.setCurrentItemOrArmor(0, bag);
+        assertSame(bag, sack.onItemRightClick(bag, user.worldObj, user));
+        assertEquals(1, bag.stackSize);
+        assertSame(seed, user.inventory.getStackInSlot(1).getItem());
+        assertEquals(8, user.inventory.getStackInSlot(1).stackSize);
         helper.succeed();
     }
 

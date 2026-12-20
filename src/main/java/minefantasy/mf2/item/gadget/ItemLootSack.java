@@ -10,6 +10,7 @@ import net.minecraft.inventory.IInventory;
 import net.minecraft.item.EnumRarity;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.WeightedRandom;
 import net.minecraft.util.WeightedRandomChestContent;
 import net.minecraft.world.World;
 import net.minecraftforge.common.ChestGenHooks;
@@ -17,7 +18,6 @@ import net.minecraftforge.common.ChestGenHooks;
 import cpw.mods.fml.common.registry.GameRegistry;
 import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.helpers.Drops;
-import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.InventorySlots;
 import minefantasy.mf2.item.list.ComponentListMF;
@@ -146,20 +146,28 @@ public class ItemLootSack extends Item {
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer user) {
-        if (world.isRemote || user.isSwingInProgress
-                || item.stackSize <= 0
+        if (user.worldObj != world || user.isSwingInProgress
+                || !Drops.canSpendHeld(user, item)
                 || item.getItem() != this
-                || PlayerModeHelper.isSpectator(user))
+                || amount <= 0)
             return item;
-        if (!user.capabilities.isCreativeMode) --item.stackSize;
+
+        // Forge loot hooks may change the hand. Charge only for a completed roll from the original sack.
+        ItemStack before = item.copy();
+        Random rand = world.rand;
+        WeightedRandomChestContent[] entries = ChestGenHooks.getInfo(pool).getItems(rand);
+        if (entries.length == 0 || WeightedRandom.getTotalWeight(entries) <= 0) return item;
+        Loot loot = new Loot(amount);
+        WeightedRandomChestContent.generateChestContents(rand, entries, loot, 1 + rand.nextInt(amount));
+        if (loot.isEmpty() || !Drops.canSpendHeld(user, item)
+                || !ItemStack.areItemStacksEqual(item, before)
+                || user.isSwingInProgress)
+            return user.getHeldItem();
+        if (!user.capabilities.isCreativeMode && !Drops.spendHeld(user, item, 1)) return user.getHeldItem();
         user.swingItem();
         user.playSound("mob.horse.leather", 1.0F, 1.5F);
-        ChestGenHooks gen = ChestGenHooks.getInfo(pool);
-        Loot inv = new Loot(amount);
-        Random rand = world.rand;
-        WeightedRandomChestContent.generateChestContents(rand, gen.getItems(rand), inv, 1 + rand.nextInt(amount));
-        inv.giveTo(user);
-        return item;
+        loot.giveTo(user);
+        return user.getHeldItem();
     }
 
     @Override
@@ -172,6 +180,12 @@ public class ItemLootSack extends Item {
         public ItemStack[] contents;
         // Forge picks a random chest slot for each stack, even for multiple stacks from one roll.
         private final List<ItemStack> overflow = new ArrayList<>();
+
+        private boolean isEmpty() {
+            if (!overflow.isEmpty()) return false;
+            for (ItemStack stack : contents) if (stack != null) return false;
+            return true;
+        }
 
         private void giveTo(EntityPlayer user) {
             for (ItemStack item : contents) Drops.giveOrDrop(user, item);
@@ -204,8 +218,13 @@ public class ItemLootSack extends Item {
 
         @Override
         public void setInventorySlotContents(int slot, ItemStack item) {
-            if (item != null && contents[slot] != null) overflow.add(contents[slot]);
-            contents[slot] = item;
+            if (item == null) {
+                contents[slot] = null;
+                return;
+            }
+            if (item.getItem() == null || item.stackSize <= 0) return;
+            if (contents[slot] != null) overflow.add(contents[slot]);
+            contents[slot] = item.copy();
         }
 
         @Override
