@@ -12,6 +12,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.Requirements;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.recipe.CheckResult;
@@ -26,7 +27,6 @@ import minefantasy.mf2.api.rpg.SkillList;
 import minefantasy.mf2.block.crafting.BlockEngineerTanner;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.item.list.ComponentListMF;
-import minefantasy.mf2.network.NetworkUtils;
 
 public class TileEntityTanningRack extends TileEntityStation implements Diagnosis.Source {
 
@@ -70,13 +70,10 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         }
     }
 
-    /**
-     * Both sides run the interaction so the clicking player sees it at once, but only the server's result is real: it
-     * is pushed to every watcher afterwards, which also corrects a client that guessed wrong.
-     */
     public boolean interact(EntityPlayer player, boolean leftClick, boolean leverPull) {
+        if (PlayerModeHelper.isSpectator(player)) return false;
         boolean handled = applyInteraction(player, leftClick, leverPull);
-        sendState(true);
+        if (!worldObj.isRemote) sendState(true);
         return handled;
     }
 
@@ -87,9 +84,17 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
 
         ItemStack held = player.getHeldItem();
 
-        // Interaction
-        if (items[1] != null && (leverPull || ToolHelper.getCrafterTool(held).equalsIgnoreCase(toolType))) {
+        String tool = ToolHelper.getCrafterTool(held);
+        if (items[1] != null && (leverPull || tool.equalsIgnoreCase(toolType) || ToolHelper.isCraftingTool(tool))) {
+            if (worldObj.isRemote) return leverPull || tool.equalsIgnoreCase(toolType);
+            CraftPlan active = currentPlan();
+            if (active == null || !active.canApplySpilling(CraftInventory.of(this, 64))) return true;
+            toolType = active.require(MFRecipeKeys.TOOL, "knife");
+            toolTier = active.require(MFRecipeKeys.TOOL_TIER, -1);
+            maxProgress = active.require(MFRecipeKeys.TIME, 0F);
+            if (!leverPull && !tool.equalsIgnoreCase(toolType)) return false;
             if (leverPull || requirements().check(Requirements.TANNING, player, 0).allows()) {
+                float efficiency = leverPull ? 100F : GridProject.hit(player, ToolHelper.getCrafterEfficiency(held));
                 if (!leverPull) {
                     ToolHelper.wearCrafterTool(player);
                 } else {
@@ -97,15 +102,8 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
                     acTime = 1.0F;
                     syncAnimation();
                 }
-
-                float efficiency = leverPull ? 100F : ToolHelper.getCrafterEfficiency(held);
-                if (!leverPull && player.swingProgress > 0 && player.swingProgress <= 1.0) {
-                    efficiency *= (0.5F - player.swingProgress);
-                }
-
-                if (efficiency > 0) {
-                    progress += efficiency;
-                }
+                progress += efficiency;
+                saveLater();
                 if (toolType.equalsIgnoreCase("shears")) {
                     Sounds.at(this, "mob.sheep.shear", 1.0F, 1.0F);
                 } else {
@@ -116,7 +114,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
                     if (RPGElements.isSystemActive) {
                         SkillList.artisanry.addXP(player, 1);
                     }
-                    if (isShabbyRack() && rand.nextInt(10) == 0 && !worldObj.isRemote) {
+                    if (isShabbyRack() && rand.nextInt(10) == 0) {
                         int scraps = rand.nextInt(10);
                         for (int a = 0; a < scraps; a++) {
                             ItemStack plank = ComponentListMF.plank.construct("ScrapWood");
@@ -130,7 +128,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
             }
             return true;
         }
-        if (!leftClick && !ToolHelper.isCraftingTool(ToolHelper.getCrafterTool(held))) {
+        if (!leftClick && !ToolHelper.isCraftingTool(tool)) {
             // Item placement
             ItemStack item = items[0];
             if (item == null) {
@@ -138,20 +136,15 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
                         : MFRecipes.find(MFRecipes.TANNING, held);
                 if (entry != null) {
                     int amount = entry.getRecipe().getInput().getAmount();
-                    ItemStack item2 = held.copy();
-                    item2.stackSize = amount;
-                    setInventorySlotContents(0, item2);
-                    tryDecrMainItem(player, amount);
+                    if (!placeBatch(player, held, amount)) return false;
+                    if (worldObj.isRemote) return true;
                     updateRecipe();
                     Sounds.at(this, "mob.horse.leather", 1.0F, 1.0F);
                     return true;
                 }
             } else {
-                if (!player.inventory.addItemStackToInventory(item)) {
-                    player.entityDropItem(item, 0.0F);
-                }
-                NetworkUtils.afterBlockUse(player);
-                setInventorySlotContents(0, null);
+                if (worldObj.isRemote) return true;
+                takeFromStation(player, 0);
                 updateRecipe();
                 Sounds.at(this, "mob.horse.leather", 1.0F, 1.0F);
                 return true;
@@ -172,13 +165,6 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
             return tex.equalsIgnoreCase("metal");
         }
         return worldObj.getBlock(xCoord, yCoord, zCoord) instanceof BlockEngineerTanner;
-    }
-
-    private void tryDecrMainItem(EntityPlayer player, int amount) {
-        int held = player.inventory.currentItem;
-        if (held >= 0 && held < 9) {
-            player.inventory.decrStackSize(held, amount);
-        }
     }
 
     /** The candidates for the item on the rack, in lookup order, checked against the tool the player holds. */

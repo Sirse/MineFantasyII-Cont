@@ -18,13 +18,13 @@ import minefantasy.mf2.api.crafting.IHeatSource;
 import minefantasy.mf2.api.crafting.IHeatUser;
 import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.crafting.MFRecipes;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.block.crafting.BlockRoast;
 import minefantasy.mf2.block.list.BlockListMF;
-import minefantasy.mf2.network.NetworkUtils;
 
 public class TileEntityRoast extends TileEntityStation implements IHeatUser {
 
@@ -94,17 +94,15 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     public boolean interact(EntityPlayer player) {
+        if (PlayerModeHelper.isSpectator(player)) return false;
         ItemStack held = player.getHeldItem();
         ItemStack item = items[0];
         if (item == null) {
             CookRecipe.Found found = held == null || held.getItem() instanceof ItemBlock ? null
                     : CookRecipe.find(held, isOven());
             int amount = found == null ? 0 : found.recipe.getInput().getAmount();
-            if (found != null && held.stackSize >= amount) {
-                ItemStack item2 = held.copy();
-                item2.stackSize = amount;
-                setInventorySlotContents(0, item2);
-                tryDecrMainItem(player, amount);
+            if (found != null && placeBatch(player, held, amount)) {
+                if (worldObj.isRemote) return true;
                 updateRecipe();
                 if (!isOven() && this.getTemp() > 0) {
                     Sounds.at(this, "random.fizz", 1.0F, 1.0F);
@@ -112,22 +110,12 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
                 return true;
             }
         } else {
-            if (!player.inventory.addItemStackToInventory(item)) {
-                player.entityDropItem(item, 0.0F);
-            }
-            NetworkUtils.afterBlockUse(player);
-            setInventorySlotContents(0, null);
+            if (worldObj.isRemote) return true;
+            takeFromStation(player, 0);
             updateRecipe();
             return true;
         }
         return false;
-    }
-
-    private void tryDecrMainItem(EntityPlayer player, int amount) {
-        int held = player.inventory.currentItem;
-        if (held >= 0 && held < 9) {
-            player.inventory.decrStackSize(held, amount);
-        }
     }
 
     /**
@@ -156,6 +144,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
             return;
         }
         progress += (temp / 100F);
+        saveLater();
         if (progress >= maxProgress) {
             finish(plan(found, false));
         }
@@ -206,6 +195,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     public void updateRecipe() {
         cacheRecipe();
         if (!craft.follow(plan(CookRecipe.find(items[0], isOven()), false))) {
+            if (progress != 0 && worldObj != null && !worldObj.isRemote) saveLater();
             progress = 0;
         }
         sendPacketToClients();

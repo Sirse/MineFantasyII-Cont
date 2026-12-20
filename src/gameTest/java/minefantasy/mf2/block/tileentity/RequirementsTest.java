@@ -225,7 +225,10 @@ public class RequirementsTest {
         try {
             TileEntityTanningRack rack = rack(0);
             assertEquals("the recipe's tier is the tool's", 0, rack.toolTier);
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld().getChunkFromBlockCoords(rack.xCoord, rack.zCoord);
+            chunk.isModified = false;
             rack.interact(weakSmith(helper), true, false);
+            assertTrue("rack work was not saved", chunk.isModified);
             assertTrue("a basic rack refused a recipe for any tool", rack.progress > 0);
         } finally {
             Stations.end();

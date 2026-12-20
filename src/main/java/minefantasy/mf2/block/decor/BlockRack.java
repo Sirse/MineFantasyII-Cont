@@ -21,6 +21,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.block.tileentity.InventorySlots;
 import minefantasy.mf2.block.tileentity.decor.TileEntityRack;
 import minefantasy.mf2.item.list.CreativeTabMF;
@@ -61,52 +62,26 @@ public class BlockRack extends BlockWoodDecor<TileEntityRack> {
         }
 
         ItemStack held = player.getHeldItem();
-        if (held == null) {
-            ItemStack hung = tile.getStackInSlot(slot);
-            if (hung != null) {
-                if (!world.isRemote) {
-                    player.setCurrentItemOrArmor(0, hung);
-                    tile.setInventorySlotContents(slot, null);
-                }
-                player.swingItem();
-                return true;
-            }
-        } else {
-            ItemStack hung = tile.getStackInSlot(slot);
-
-            if (hung == null && tile.canHang(player.getHeldItem(), slot)) {
-                if (!world.isRemote) {
-                    tile.setInventorySlotContents(slot, player.getHeldItem().copy());
-                    player.setCurrentItemOrArmor(0, null);
-                }
-                player.swingItem();
-                return true;
-            } else if (held != null && hung != null) {
-                if (hung.isItemEqual(held)) {
-                    int space = hung.getMaxStackSize() - hung.stackSize;
-
-                    if (space <= 0) {
-                        return false;
-                    }
-                    if (held.stackSize > space) {
-                        if (!world.isRemote) {
-                            held.stackSize -= space;
-                            hung.stackSize += space;
-                            tile.onContentsChanged();
-                        }
-                        player.swingItem();
-                        return true;
-                    } else {
-                        if (!world.isRemote) {
-                            hung.stackSize += held.stackSize;
-                            player.setCurrentItemOrArmor(0, null);
-                            tile.onContentsChanged();
-                        }
-                        player.swingItem();
-                        return true;
-                    }
+        ItemStack hung = tile.getStackInSlot(slot);
+        if (held == null && hung != null) {
+            if (!world.isRemote) player.setCurrentItemOrArmor(0, tile.decrStackSize(slot, hung.stackSize));
+            player.swingItem();
+            return true;
+        }
+        if (held != null && tile.canHang(held, slot)) {
+            int amount = Math.min(held.stackSize, SafeStacks.room(hung, held, tile.getInventoryStackLimit()));
+            if (amount <= 0) return false;
+            if (!world.isRemote) {
+                ItemStack placed = held.splitStack(amount);
+                if (held.stackSize == 0) player.setCurrentItemOrArmor(0, null);
+                if (hung == null) tile.setInventorySlotContents(slot, placed);
+                else {
+                    hung.stackSize += amount;
+                    tile.onContentsChanged();
                 }
             }
+            player.swingItem();
+            return true;
         }
         player.openGui(MineFantasyII.instance, 0, world, tile.xCoord, tile.yCoord, tile.zCoord);
         return false;

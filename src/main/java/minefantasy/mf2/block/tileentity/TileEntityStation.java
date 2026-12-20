@@ -8,7 +8,10 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 
+import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.recipe.CraftPlan;
+import minefantasy.mf2.network.NetworkUtils;
 
 /**
  * A station with an inventory. The station keeps its slots in an array of its own and names it through
@@ -29,9 +32,25 @@ public abstract class TileEntityStation extends TileEntityShown implements ISide
         } finally {
             suppressReset.accept(false);
         }
-        for (ItemStack stack : spill) InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, stack);
+        GridProject.drop(this, spill);
         onInventoryChanged();
         return paid;
+    }
+
+    /** A player inventory can accept only part of a stack and still report success. */
+    protected final void takeFromStation(EntityPlayer player, int slot) {
+        ItemStack stack = getStackInSlot(slot);
+        if (worldObj.isRemote || stack == null || stack.stackSize <= 0 || player.worldObj != worldObj) return;
+        ItemStack taken = decrStackSize(slot, stack.stackSize);
+        if (taken == null) return;
+        ItemStack refused = Drops.giveOrReturn(player, taken);
+        if (refused != null) {
+            // A join listener may have filled the slot or removed the station during the drop.
+            if (!isInvalid() && worldObj.getTileEntity(xCoord, yCoord, zCoord) == this && getStackInSlot(slot) == null)
+                setInventorySlotContents(slot, refused);
+            else StationReturns.defer(this, refused);
+        }
+        NetworkUtils.afterBlockUse(player);
     }
 
     /** What a slot is for, as far as hoppers and other automation are concerned. */
@@ -94,6 +113,36 @@ public abstract class TileEntityStation extends TileEntityShown implements ISide
 
     /** Called after a slot changed through the inventory; nothing by default. */
     public void onInventoryChanged() {}
+
+    /** Transfer one recipe batch from the selected slot. The client only predicts whether the click is handled. */
+    protected final boolean placeBatch(EntityPlayer player, ItemStack held, int amount) {
+        int selected = player.inventory.currentItem;
+        if (selected < 0 || selected >= 9
+                || held == null
+                || held != player.getHeldItem()
+                || amount <= 0
+                || held.stackSize < amount
+                || getStackInSlot(0) != null)
+            return false;
+        if (!worldObj.isRemote) {
+            ItemStack paid = player.inventory.decrStackSize(selected, amount);
+            setInventorySlotContents(0, paid);
+        }
+        return true;
+    }
+
+    protected final boolean canFitOutput(int slot, ItemStack result) {
+        return result != null && result.stackSize > 0
+                && result.stackSize <= SafeStacks.room(getStackInSlot(slot), result, getInventoryStackLimit());
+    }
+
+    /** Burn one unit. A stacked fuel keeps its slot and returns just one container to the world. */
+    protected final void spendFuel(int slot) {
+        ItemStack container = SafeStacks.containerOf(getStackInSlot(slot));
+        if (decrStackSize(slot, 1) == null || container == null) return;
+        if (getStackInSlot(slot) == null) setInventorySlotContents(slot, container);
+        else StationReturns.drop(this, container);
+    }
 
     @Override
     public int getSizeInventory() {

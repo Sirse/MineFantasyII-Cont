@@ -187,15 +187,27 @@ public class TileEntityRack extends TileEntityWoodDecor implements IInventory {
         return Tiles.is(worldObj, xCoord, yCoord - 1, zCoord, TileEntityRack.class);
     }
 
+    private boolean ejecting;
+
     public void updateInventory() {
-        if (!worldObj.isRemote) {
-            for (int x = 0; x < getSizeInventory(); x++) {
-                ItemStack item = this.getStackInSlot(x);
-                if (item != null && !canHang(item, x)) {
-                    Drops.spawn(worldObj, xCoord + 0.5, yCoord + 0.5, zCoord + 0.5, item, 0);
-                    setInventorySlotContents(x, null);
+        if (worldObj.isRemote || ejecting) return;
+        ejecting = true;
+        try {
+            for (int slot = 0; slot < inv.length; slot++) {
+                ItemStack item = inv[slot];
+                if (item == null || canHang(item, slot)) continue;
+                // The spawn event may inspect the rack or reject the drop.
+                inv[slot] = null;
+                boolean spawned = false;
+                try {
+                    spawned = Drops.trySpawn(worldObj, xCoord + 0.5, yCoord + 0.5, zCoord + 0.5, item.copy(), 0);
+                } finally {
+                    if (!spawned) inv[slot] = item;
                 }
+                if (spawned) onContentsChanged();
             }
+        } finally {
+            ejecting = false;
         }
     }
 
