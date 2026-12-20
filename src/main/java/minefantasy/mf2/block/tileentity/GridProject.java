@@ -1,6 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -15,58 +14,20 @@ import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
 import minefantasy.mf2.api.helpers.SafeStacks;
-import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.rpg.Skill;
-import minefantasy.mf2.api.rpg.SkillList;
 
 /** The grid part of the anvil, carpenter and kitchen projects: what the grid pays, and paying it. */
 final class GridProject {
 
     private GridProject() {}
 
-    static final float ASSEMBLY_TIME = 25F;
-
-    static float assemblyProgress(NBTTagCompound nbt) {
-        float work = nbt.getFloat("progress");
-        return work > 0 && work < ASSEMBLY_TIME ? work : 0F;
-    }
-
     /** A late swing slows a hit but never undoes work. */
     static float hit(EntityPlayer player, float efficiency) {
         float swing = player.swingProgress;
         if (swing > 0 && swing <= 1F) efficiency *= 0.5F - swing;
         return Math.max(0.2F, efficiency);
-    }
-
-    /** Both engineering benches accept a spanner. Only the bomb press can work without a player. */
-    static float assemble(TileEntityStation bench, EntityPlayer user, CraftPlan plan, float progress, float max,
-            boolean press, int xp) {
-        CraftInventory inventory = CraftInventory.of(bench);
-        if (!plan.canApplySpilling(inventory)) return progress;
-        if (press) {
-            progress = max;
-        } else {
-            progress += hit(user, ToolHelper.getCrafterEfficiency(user.getHeldItem()));
-            ToolHelper.wearCrafterTool(user);
-            bench.getWorldObj().playSoundEffect(
-                    bench.xCoord + 0.5,
-                    bench.yCoord,
-                    bench.zCoord + 0.5,
-                    "minefantasy2:block.twistbolt",
-                    0.25F,
-                    1.0F);
-        }
-        bench.saveLater();
-        if (progress < max) return progress;
-        List<ItemStack> spill = new ArrayList<>();
-        if (!plan.apply(inventory, spill)) return 0;
-        drop(bench, spill);
-        bench.getWorldObj()
-                .playSoundEffect(bench.xCoord + 0.5, bench.yCoord, bench.zCoord + 0.5, "random.door_open", 0.35F, 0.5F);
-        if (user != null) SkillList.engineering.addXP(user, xp);
-        return 0;
     }
 
     /** Payment rebuilds the project, so use the skill and plan from before the grid changed. */

@@ -53,7 +53,7 @@ Paths below are relative to [the main package](src/main/java/minefantasy/mf2).
 | Area | Starting point |
 | --- | --- |
 | Recipes | `api/crafting/MFRecipes` registers recipe types. `api/recipe/CraftPlan` checks inputs and outputs. |
-| Stations | `block/tileentity/TileEntityStation` handles inventory changes. `GridProject` tracks work tied to the crafting grid. |
+| Stations | `block/tileentity/TileEntityStation` handles inventory changes. `TileEntityAssemblyBench` shares progress and payment for bomb and crossbow assembly. `GridProject` tracks work tied to the crafting grid. |
 | Transfers | `container/ContainerMF` handles clicks. `api/helpers/SafeStacks`, `Drops` and `block/tileentity/StationReturns` handle stacks and returns. |
 | Networking | `network/packet/PacketHandlerMF` and the individual handlers. Validate the server's current state before changing it. |
 | Optional mods | `integration/`. Keep optional classes out of paths that run without the mod. |

@@ -4,12 +4,9 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.StatCollector;
 
-import minefantasy.mf2.api.crafting.IBasicMetre;
 import minefantasy.mf2.api.crafting.engineer.IBombComponent;
-import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.RecipeId;
@@ -19,13 +16,19 @@ import minefantasy.mf2.item.list.ToolListMF;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
 import minefantasy.mf2.network.NetworkUtils;
 
-public class TileEntityBombBench extends TileEntityStation implements IBasicMetre {
+public class TileEntityBombBench extends TileEntityAssemblyBench {
 
-    public float progress;
-    public float maxProgress = GridProject.ASSEMBLY_TIME;
-    public boolean hasRecipe;
-    private ItemStack[] inv = new ItemStack[6];
-    private final CraftState craft = new CraftState();
+    public static final int CASE_SLOT = 0;
+    public static final int POWDER_SLOT = 1;
+    public static final int FILLING_SLOT = 2;
+    public static final int FUSE_SLOT = 3;
+    public static final int SPARE_SLOT = OUTPUT_SLOT + 1;
+
+    private static final RecipeId ASSEMBLY = RecipeId.of("minefantasy2", "bomb_bench/assembly");
+
+    public TileEntityBombBench() {
+        super(SPARE_SLOT + 1, 2);
+    }
 
     public static boolean isMatch(ItemStack item, String type) {
         String component = getComponentType(item);
@@ -46,14 +49,6 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
         return (byte) 0;
     }
 
-    @Override
-    public void updateEntity() {
-        if (worldObj.isRemote) {
-            return;
-        }
-        sendState(false);
-    }
-
     public boolean tryCraft(EntityPlayer user, boolean pressUsed) {
         boolean sticky = !pressUsed && ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.stickybomb)
                 && user.getHeldItem() != null
@@ -62,28 +57,7 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
             NetworkUtils.afterBlockUse(user);
             return true;
         }
-        if (!pressUsed && !"spanner".equalsIgnoreCase(ToolHelper.getCrafterTool(user.getHeldItem()))) return false;
-        if (worldObj.isRemote) return findResult() != null;
-        CraftPlan plan = refreshProject();
-        if (plan == null) return false;
-        progress = GridProject.assemble(this, user, plan, progress, maxProgress, pressUsed, 2);
-        return true;
-    }
-
-    @Override
-    public void onInventoryChanged() {
-        if (worldObj != null && !worldObj.isRemote) refreshProject();
-    }
-
-    private CraftPlan refreshProject() {
-        ItemStack result = findResult();
-        CraftPlan plan = result == null ? null : assembly(result);
-        if (!craft.follow(plan) && progress != 0) {
-            progress = 0;
-            saveLater();
-        }
-        hasRecipe = plan != null;
-        return plan;
+        return assemble(user, pressUsed);
     }
 
     /**
@@ -110,79 +84,43 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
         return true;
     }
 
-    private static final RecipeId ASSEMBLY = RecipeId.of("minefantasy2", "bomb_bench/assembly");
-    private static final int OUTPUT_SLOT = 4, SPARE_SLOT = 5;
-
     /**
      * Takes one of each component and puts the result into the output, the components' containers into the spare slot;
      * all of it or nothing, if the output is taken by something else or a component is no longer there.
      */
-    private CraftPlan assembly(ItemStack result) {
-        boolean isArrow = isMatch(0, "arrow") || isMatch(0, "bolt");
+    @Override
+    protected CraftPlan assembly(ItemStack result) {
+        boolean isArrow = isProjectile();
         CraftPlan.Builder plan = CraftPlan.builder(ASSEMBLY, 0, OUTPUT_SLOT).returns(SPARE_SLOT);
-        for (int slot = 0; slot < 4; slot++) {
-            ItemStack part = inv[slot];
-            if (part != null && !(isArrow && slot == 3)) {
+        for (int slot = 0; slot < OUTPUT_SLOT; slot++) {
+            ItemStack part = getStackInSlot(slot);
+            if (part != null && !(isArrow && slot == FUSE_SLOT)) {
                 plan.consume(slot, part, 1, part, null);
             }
         }
         return plan.output(result).build();
     }
 
-    public void syncData() {
-        sendState(false);
+    private boolean isProjectile() {
+        return isMatch(CASE_SLOT, "arrow") || isMatch(CASE_SLOT, "bolt");
     }
 
-    private ItemStack findResult() {
-        boolean isArrow = isMatch(0, "arrow") || isMatch(0, "bolt");
-        if (inv[2] != null && !isMatch(2, "filling")) return null;
-        if (!isMatch(1, "powder") || (!isArrow && !isMatch(3, "fuse"))) {
+    @Override
+    protected ItemStack findResult() {
+        String type = getComponentType(getStackInSlot(CASE_SLOT));
+        if (type == null || !isMatch(POWDER_SLOT, "powder")
+                || (getStackInSlot(FILLING_SLOT) != null && !isMatch(FILLING_SLOT, "filling")))
             return null;
-        }
-        byte caseTier = -1;
-        byte filling = 0;
-        byte fuse = -1;
-        byte powder = -1;
-        Item design = null;
-        String com0 = getComponentType(inv[0]);
-        String com1 = getComponentType(inv[1]);
-        String com2 = getComponentType(inv[2]);
-        String com3 = getComponentType(inv[3]);
-        if (com0 != null) {
-            caseTier = getComponentTier(inv[0]);
-            String type = com0;
-            design = getDesignCrafted(type);
-        }
-        if (com1 != null) {
-            if (com1.equalsIgnoreCase("powder")) {
-                powder = getComponentTier(inv[1]);
-            } else {
-                return null;
-            }
-        } else return null;
-        if (com2 != null) {
-            if (com2.equalsIgnoreCase("filling")) {
-                filling = getComponentTier(inv[2]);
-            } else {
-                return null;
-            }
-        }
-        if (isArrow || com3 != null) {
-            if (!isArrow) {
-                if (com3.equalsIgnoreCase("fuse")) {
-                    fuse = getComponentTier(inv[3]);
-                } else {
-                    return null;
-                }
-            }
-        } else return null;
-
-        if (design != null && isArrow && powder > -1) {
-            return ItemExplodingArrow.createBombArrow(design, powder, filling);
-        } else if (design != null && fuse > -1 && powder > -1) {
-            return ItemBomb.createExplosive(design, caseTier, filling, fuse, powder, 1, false);
-        }
-        return null;
+        Item design = getDesignCrafted(type);
+        byte powder = getComponentTier(getStackInSlot(POWDER_SLOT));
+        if (design == null || powder < 0) return null;
+        byte filling = getComponentTier(getStackInSlot(FILLING_SLOT));
+        if (isProjectile()) return ItemExplodingArrow.createBombArrow(design, powder, filling);
+        if (!isMatch(FUSE_SLOT, "fuse")) return null;
+        byte fuse = getComponentTier(getStackInSlot(FUSE_SLOT));
+        if (fuse < 0) return null;
+        return ItemBomb
+                .createExplosive(design, getComponentTier(getStackInSlot(CASE_SLOT)), filling, fuse, powder, 1, false);
     }
 
     private Item getDesignCrafted(String type) {
@@ -202,10 +140,8 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
     }
 
     private boolean isMatch(int slot, String type) {
-        return isMatch(inv[slot], type);
+        return isMatch(getStackInSlot(slot), type);
     }
-
-    // INVENORY
 
     @Override
     public String getInventoryName() {
@@ -214,83 +150,24 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
 
     @Override
     public boolean isItemValidForSlot(int slot, ItemStack item) {
-        if (this.isMatch(item, "bolt") || this.isMatch(item, "arrow")
-                || this.isMatch(item, "bombcase")
-                || this.isMatch(item, "minecase")) {
-            return slot == 0;
+        switch (slot) {
+            case CASE_SLOT:
+                return isMatch(item, "bolt") || isMatch(item, "arrow")
+                        || isMatch(item, "bombcase")
+                        || isMatch(item, "minecase");
+            case POWDER_SLOT:
+                return isMatch(item, "powder");
+            case FILLING_SLOT:
+                return isMatch(item, "filling");
+            case FUSE_SLOT:
+                return isMatch(item, "fuse");
+            default:
+                return false;
         }
-        if (this.isMatch(item, "powder")) {
-            return slot == 1;
-        }
-        if (this.isMatch(item, "filling")) {
-            return slot == 2;
-        }
-        if (this.isMatch(item, "fuse")) {
-            return slot == 3;
-        }
-        return false;
-    }
-
-    @Override
-    public void readFromNBT(NBTTagCompound nbt) {
-        super.readFromNBT(nbt);
-
-        inv = InventorySlots.read(nbt, "Items", inv.length);
-        craft.read(nbt);
-        maxProgress = GridProject.ASSEMBLY_TIME;
-        progress = GridProject.assemblyProgress(nbt);
-        hasRecipe = nbt.getBoolean("hasRecipe");
-    }
-
-    @Override
-    public void writeToNBT(NBTTagCompound nbt) {
-        super.writeToNBT(nbt);
-
-        InventorySlots.write(nbt, "Items", inv);
-        craft.write(nbt);
-        nbt.setFloat("progress", progress);
-        nbt.setFloat("maxProgress", maxProgress);
-        nbt.setBoolean("hasRecipe", hasRecipe);
-    }
-
-    @Override
-    public int getMetreScale(int size) {
-        return (int) Math.min(size, size / maxProgress * progress);
-    }
-
-    @Override
-    public boolean shouldShowMetre() {
-        return true;
     }
 
     @Override
     public String getLocalisedName() {
         return StatCollector.translateToLocal("tile.bombBench.name");
-    }
-
-    @Override
-    protected ItemStack[] slots() {
-        return inv;
-    }
-
-    @Override
-    protected NBTTagCompound describe() {
-        NBTTagCompound state = new NBTTagCompound();
-        state.setFloat("Progress", progress);
-        state.setFloat("MaxProgress", maxProgress);
-        state.setBoolean("HasRecipe", hasRecipe);
-        return state;
-    }
-
-    @Override
-    public void show(NBTTagCompound state) {
-        progress = state.getFloat("Progress");
-        maxProgress = state.getFloat("MaxProgress");
-        hasRecipe = state.getBoolean("HasRecipe");
-    }
-
-    @Override
-    public Role role(int slot) {
-        return slot == OUTPUT_SLOT || slot == SPARE_SLOT ? Role.OUTPUT : Role.INPUT;
     }
 }

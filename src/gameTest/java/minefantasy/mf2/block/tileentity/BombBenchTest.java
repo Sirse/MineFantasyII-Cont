@@ -4,6 +4,7 @@ import static minefantasy.mf2.gametest.Assert.*;
 
 import java.util.List;
 
+import net.minecraft.block.Block;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
@@ -20,10 +21,14 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.container.ContainerBombBench;
+import minefantasy.mf2.container.ContainerCrossbowBench;
+import minefantasy.mf2.container.ContainerMF;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.item.gadget.ItemBomb;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CustomToolListMF;
+import minefantasy.mf2.item.list.ToolListMF;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
 
 /**
@@ -125,6 +130,93 @@ public class BombBenchTest {
     }
 
     @GameTest
+    public static void shiftClickRoutesPartsAndLeavesOutputsAlone(GameTestHelper helper) {
+        helper.setBlock(1, 1, 1, BlockListMF.bombBench);
+        helper.setBlock(3, 1, 1, BlockListMF.crossbowBench);
+        TileEntityBombBench bomb = helper.assertTileEntityPresent(TileEntityBombBench.class, 1, 1, 1);
+        TileEntityCrossbowBench bow = helper.assertTileEntityPresent(TileEntityCrossbowBench.class, 3, 1, 1);
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        user.inventory.clearInventory(null, -1);
+        user.setPosition(bomb.xCoord + .5, bomb.yCoord + 1, bomb.zCoord + .5);
+        ContainerMF bombs = new ContainerBombBench(user.inventory, bomb);
+        ContainerMF bows = new ContainerCrossbowBench(user.inventory, bow);
+        user.inventory.setInventorySlotContents(9, new ItemStack(ComponentListMF.bomb_fuse));
+        bombs.slotClick(6, 0, 1, user);
+        assertSame(ComponentListMF.bomb_fuse, bomb.getStackInSlot(3).getItem());
+        assertNull(user.inventory.getStackInSlot(9));
+        user.inventory.setInventorySlotContents(9, new ItemStack(ComponentListMF.cross_arms_basic));
+        bows.slotClick(5, 0, 1, user);
+        assertSame(ComponentListMF.cross_arms_basic, bow.getStackInSlot(1).getItem());
+        assertNull(user.inventory.getStackInSlot(9));
+        for (TileEntityAssemblyBench bench : new TileEntityAssemblyBench[] { bomb, bow }) {
+            ContainerMF window = bench == bomb ? bombs : bows;
+            user.inventory.setInventorySlotContents(9, new ItemStack(Items.stick));
+            window.slotClick(bench.getSizeInventory(), 0, 1, user);
+            for (int slot = 4; slot < bench.getSizeInventory(); slot++) {
+                assertNull(bench.getStackInSlot(slot));
+                assertFalse(window.getSlot(slot).isItemValid(new ItemStack(Items.stick)));
+            }
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void projectileAssemblyLeavesTheFuseAndReturnsThePot(GameTestHelper helper) {
+        TileEntityBombBench bench = loaded(helper, 2);
+        bench.setInventorySlotContents(FILLING, null);
+        bench.setInventorySlotContents(CASE, new ItemStack(ComponentListMF.bomb_casing_arrow));
+        press(helper, bench);
+        assertSame(ToolListMF.exploding_arrow, bench.getStackInSlot(OUTPUT).getItem());
+        assertEquals(2, size(bench.getStackInSlot(FUSE)));
+        assertEquals(1, size(bench.getStackInSlot(POWDER)));
+        assertSame(ComponentListMF.clay_pot, bench.getStackInSlot(SPARE).getItem());
+        bench.decrStackSize(OUTPUT, 1);
+        bench.setInventorySlotContents(FUSE, null);
+        bench.setInventorySlotContents(CASE, new ItemStack(ComponentListMF.bomb_casing_bolt));
+        press(helper, bench);
+        assertSame(ToolListMF.exploding_bolt, bench.getStackInSlot(OUTPUT).getItem());
+        assertNull(bench.getStackInSlot(POWDER));
+        assertEquals(2, size(bench.getStackInSlot(SPARE)));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void assemblyResumesAfterSavingButWaitsForOutputSpace(GameTestHelper helper) {
+        TileEntityBombBench bomb = loaded(helper, 2);
+        helper.setBlock(3, 1, 1, BlockListMF.crossbowBench);
+        TileEntityCrossbowBench bow = helper.assertTileEntityPresent(TileEntityCrossbowBench.class, 3, 1, 1);
+        bow.setInventorySlotContents(0, new ItemStack(ComponentListMF.crossbow_stock_wood));
+        bow.setInventorySlotContents(1, new ItemStack(ComponentListMF.cross_arms_basic));
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        user.inventory.currentItem = 0;
+        user.inventory.setInventorySlotContents(0, new ItemStack(CustomToolListMF.standard_spanner));
+        user.swingProgress = 0.9F;
+        ResearchLogic.forceUnlock(user, KnowledgeListMF.bombs);
+        ResearchLogic.forceUnlock(user, KnowledgeListMF.crossbows);
+        for (TileEntityAssemblyBench bench : new TileEntityAssemblyBench[] { bomb, bow }) {
+            Block block = bench.getBlockType();
+            block.onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
+            float work = bench.progress;
+            assertTrue(work > 0);
+            NBTTagCompound saved = new NBTTagCompound();
+            bench.writeToNBT(saved);
+            bench.setInventorySlotContents(0, null);
+            assertEquals(0F, bench.progress, 0F);
+            bench.readFromNBT(saved);
+            bench.setInventorySlotContents(OUTPUT, new ItemStack(Items.stick));
+            int wear = user.getHeldItem().getItemDamage();
+            block.onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
+            assertEquals(work, bench.progress, 0F);
+            assertEquals(wear, user.getHeldItem().getItemDamage());
+            assertSame(Items.stick, bench.decrStackSize(OUTPUT, 1).getItem());
+            block.onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
+            assertTrue(bench.progress > work);
+            assertTrue(bench.hasRecipe);
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void coveredBenchesAndOldAssemblySaves(GameTestHelper helper) {
         TileEntityBombBench bomb = loaded(helper, 2);
         helper.setBlock(3, 1, 1, BlockListMF.crossbowBench);
@@ -139,7 +231,7 @@ public class BombBenchTest {
         BlockListMF.crossbowBench.onBlockClicked(helper.getWorld(), bow.xCoord, bow.yCoord, bow.zCoord, user);
         assertEquals(0F, bow.progress, 0F);
         ResearchLogic.forceUnlock(user, KnowledgeListMF.crossbows);
-        for (TileEntityStation bench : new TileEntityStation[] { bomb, bow }) {
+        for (TileEntityAssemblyBench bench : new TileEntityAssemblyBench[] { bomb, bow }) {
             NBTTagCompound saved = new NBTTagCompound();
             bench.writeToNBT(saved);
             saved.setFloat("progress", Float.NaN);
@@ -151,11 +243,11 @@ public class BombBenchTest {
             bench.getBlockType().onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
             bench.getBlockType()
                     .onBlockActivated(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user, 1, 0, 0, 0);
-            assertEquals(0F, bench == bomb ? bomb.progress : bow.progress, 0F);
+            assertEquals(0F, bench.progress, 0F);
             helper.setBlock(x, 2, 1, Blocks.air);
             bench.getBlockType().onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
-            assertTrue((bench == bomb ? bomb.progress : bow.progress) > 0);
-            assertEquals(25F, bench == bomb ? bomb.maxProgress : bow.maxProgress, 0F);
+            assertTrue(bench.progress > 0);
+            assertEquals(25F, bench.maxProgress, 0F);
             assertNull(bench.getStackInSlot(4));
         }
         helper.succeed();
