@@ -828,6 +828,30 @@ public class WorldProcessTest {
     }
 
     @GameTest
+    public static void fullBackpackLeavesComponentsOnThePile(GameTestHelper helper) {
+        helper.setBlock(1, 0, 1, Blocks.stone);
+        helper.setBlock(1, 1, 1, BlockListMF.components);
+        TileEntityComponent pile = helper.assertTileEntityPresent(TileEntityComponent.class, 1, 1, 1);
+        pile.setItem(new ItemStack(Items.iron_ingot), "bar", "bar", 16, 3);
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        user.setCurrentItemOrArmor(0, new ItemStack(Items.stick, 64));
+        user.inventory.mainInventory = Arrays.copyOf(user.inventory.mainInventory, 40);
+        fillBackpack(user);
+        ItemStack extra = new ItemStack(Items.iron_ingot, 1);
+        user.inventory.mainInventory[36] = extra;
+        pile.interact(user, user.getHeldItem(), true);
+        assertEquals(3, pile.stackSize);
+        assertEquals(1, extra.stackSize);
+        assertNull(user.inventory.mainInventory[37]);
+        user.inventory.setInventorySlotContents(35, null);
+        pile.interact(user, user.getHeldItem(), true);
+        assertEquals(2, pile.stackSize);
+        assertSame(Items.iron_ingot, user.inventory.getStackInSlot(35).getItem());
+        assertEquals(1, extra.stackSize);
+        helper.succeed();
+    }
+
+    @GameTest
     public static void componentPileSavesBothDirections(GameTestHelper helper) {
         helper.setBlock(1, 0, 1, Blocks.stone);
         helper.setBlock(1, 1, 1, BlockListMF.components);
@@ -1347,6 +1371,41 @@ public class WorldProcessTest {
         helper.assertBlockPresent(BlockListMF.refined_planks, 1, 1, 1);
         assertFalse("the oil is used", painter.inventory.hasItem(ComponentListMF.plant_oil));
         assertTrue("the empty jug comes back", painter.inventory.hasItem(FoodListMF.jug_empty));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void paintBrushLeavesOilInEquipmentSlots(GameTestHelper helper) {
+        helper.setBlock(1, 1, 1, BlockListMF.nailed_planks);
+        FakePlayer painter = Modders.fresh(helper, Modders.SMITH);
+        painter.setCurrentItemOrArmor(0, new ItemStack(ToolListMF.paint_brush));
+        ResearchLogic.forceUnlock(painter, ResearchLogic.getResearch("paint_brush"));
+        painter.inventory.mainInventory = Arrays.copyOf(painter.inventory.mainInventory, 40);
+        ItemStack oil = new ItemStack(ComponentListMF.plant_oil);
+        painter.inventory.mainInventory[36] = oil;
+        TestPos pos = helper.absolute(1, 1, 1);
+        Runnable paint = () -> ToolListMF.paint_brush.onItemUse(
+                painter.getHeldItem(),
+                painter,
+                helper.getWorld(),
+                pos.x(),
+                pos.y(),
+                pos.z(),
+                1,
+                .5F,
+                1F,
+                .5F);
+        paint.run();
+        helper.assertBlockPresent(BlockListMF.nailed_planks, 1, 1, 1);
+        assertSame(oil, painter.inventory.mainInventory[36]);
+        assertEquals(1, oil.stackSize);
+        assertFalse(painter.inventory.hasItem(FoodListMF.jug_empty));
+        painter.inventory.setInventorySlotContents(35, new ItemStack(ComponentListMF.plant_oil));
+        paint.run();
+        helper.assertBlockPresent(BlockListMF.refined_planks, 1, 1, 1);
+        assertSame(oil, painter.inventory.mainInventory[36]);
+        assertEquals(1, oil.stackSize);
+        assertTrue(painter.inventory.hasItem(FoodListMF.jug_empty));
         helper.succeed();
     }
 

@@ -16,6 +16,7 @@ import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.archery.IFirearm;
 import minefantasy.mf2.api.heating.IHotItem;
 import minefantasy.mf2.api.helpers.ArmourCalculator;
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.PlayerTagData;
 import minefantasy.mf2.api.helpers.TacticalManager;
@@ -421,12 +422,8 @@ public class PlayerTickHandlerMF {
         if (ConfigHardcore.giveStarterBook && !persist.hasKey("MF_HasBook")) {
             if (player.capabilities.isCreativeMode || PlayerModeHelper.isSpectator(player)) return;
             ItemStack book = new ItemStack(ToolListMF.researchBook);
-            if (player.inventory.addItemStackToInventory(book)) {
-                persist.setBoolean("MF_HasBook", true);
-            } else {
-                player.entityDropItem(book, 0F);
-                persist.setBoolean("MF_HasBook", true);
-            }
+            persist.setBoolean("MF_HasBook", true);
+            Drops.giveOrDrop(player, book);
         }
         if (RPGElements.isSystemActive) {
             RPGElements.initSkills(player);

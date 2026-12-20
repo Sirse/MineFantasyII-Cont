@@ -9,6 +9,7 @@ import net.minecraftforge.oredict.OreDictionary;
 
 import minefantasy.mf2.api.crafting.refine.PaintOilRecipe;
 import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.rpg.SkillList;
@@ -47,7 +48,7 @@ public class ItemPaintBrush extends ItemBasicCraftTool implements IRackItem {
     public boolean onItemUse(ItemStack item, EntityPlayer user, World world, int x, int y, int z, int side, float f,
             float f1, float f2) {
         if (user.canPlayerEdit(x, y, z, side, item) && ResearchLogic.hasInfoUnlocked(user, "paint_brush")) {
-            if (!user.isSwingInProgress && user.inventory.hasItem(ComponentListMF.plant_oil)) {
+            if (!user.isSwingInProgress && PlayerStorage.has(user, new ItemStack(ComponentListMF.plant_oil))) {
                 Block block = world.getBlock(x, y, z);
                 return onUsedWithBlock(world, x, y, z, block, item, user);
             }
@@ -73,7 +74,9 @@ public class ItemPaintBrush extends ItemBasicCraftTool implements IRackItem {
         ProtectionHelper.outsideItemUse(
                 world,
                 () -> ProtectionHelper.replaceBlock(user, world, x, y, z, paint, paintMeta, () -> {
-                    if (!user.inventory.consumeInventoryItem(ComponentListMF.plant_oil)) return false;
+                    if (user.getHeldItem() != item
+                            || !PlayerStorage.consume(user, new ItemStack(ComponentListMF.plant_oil)))
+                        return false;
                     ItemStack jug = new ItemStack(FoodListMF.jug_empty);
                     Drops.giveOrDrop(user, jug);
                     world.playAuxSFXAtEntity(user, 2001, x, y, z, Block.getIdFromBlock(paint) + (paintMeta << 12));

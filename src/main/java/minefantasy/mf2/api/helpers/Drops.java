@@ -27,11 +27,6 @@ public final class Drops {
             StationReturns.defer(player.worldObj, player.posX, player.posY + height, player.posZ, refused);
     }
 
-    /** Backhand appends equipment slots to mainInventory. Only the hotbar and backpack accept automatic returns. */
-    private static int storageSlots(ItemStack[] slots) {
-        return Math.min(36, slots.length);
-    }
-
     /** Insert what fits, including in creative where vanilla otherwise discards the excess. */
     public static ItemStack giveOrReturn(EntityPlayer player, ItemStack stack) {
         return giveOrReturn(player, stack, 0F);
@@ -40,24 +35,7 @@ public final class Drops {
     private static ItemStack giveOrReturn(EntityPlayer player, ItemStack stack, float height) {
         if (player.worldObj.isRemote || stack == null || stack.stackSize <= 0) return stack;
         ItemStack rest = stack.copy();
-        ItemStack[] slots = player.inventory.mainInventory;
-        for (int pass = 0; pass < 2 && rest.stackSize > 0; pass++) {
-            for (int i = 0; i < storageSlots(slots) && rest.stackSize > 0; i++) {
-                ItemStack current = slots[i];
-                if (pass == 0 ? current == null : current != null) continue;
-                if (current != null && !rest.isStackable()) continue;
-                int moved = Math
-                        .min(rest.stackSize, SafeStacks.room(current, rest, player.inventory.getInventoryStackLimit()));
-                if (moved <= 0) continue;
-                if (current == null) player.inventory.setInventorySlotContents(i, rest.splitStack(moved));
-                else {
-                    current.stackSize += moved;
-                    rest.stackSize -= moved;
-                }
-                slots[i].animationsToGo = 5;
-                player.inventory.markDirty();
-            }
-        }
+        PlayerStorage.insert(player, rest);
         if (rest.stackSize <= 0) return null;
         if (player.captureDrops) return player.entityDropItem(rest.copy(), height) == null ? rest : null;
         return trySpawn(player.worldObj, player.posX, player.posY + height, player.posZ, rest.copy(), 10) ? null : rest;
@@ -221,7 +199,7 @@ public final class Drops {
     public static int roomFor(EntityPlayer player, ItemStack result, int exclude) {
         ItemStack[] slots = player.inventory.mainInventory;
         int empty = -1;
-        for (int i = 0; i < storageSlots(slots); i++) {
+        for (int i = 0; i < PlayerStorage.size(player); i++) {
             if (i == exclude || i == player.inventory.currentItem) continue;
             if (slots[i] == null) {
                 if (empty < 0) empty = i;
@@ -231,6 +209,10 @@ public final class Drops {
     }
 
     public static void restoreToSlot(EntityPlayer player, int slot, ItemStack result) {
+        if (slot < 0 || slot >= PlayerStorage.size(player)) {
+            giveOrDrop(player, result);
+            return;
+        }
         ItemStack existing = player.inventory.getStackInSlot(slot);
         if (existing == null) player.inventory.setInventorySlotContents(slot, result);
         else if (SafeStacks.room(existing, result, 64) >= result.stackSize) existing.stackSize += result.stackSize;

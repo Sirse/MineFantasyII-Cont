@@ -5,6 +5,8 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 
 import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.block.decor.BlockComponent;
@@ -30,7 +32,11 @@ public class TileEntityComponent extends TileEntityShown {
     }
 
     public void interact(EntityPlayer user, ItemStack held, boolean leftClick) {
-        if (worldObj.isRemote) return;
+        if (worldObj.isRemote || user.worldObj != worldObj
+                || PlayerModeHelper.isSpectator(user)
+                || held != user.getHeldItem()
+                || (held != null && held.stackSize <= 0))
+            return;
         int before = stackSize;
         if (item != null && stackSize > 0) {
             if (leftClick)// Take
@@ -43,7 +49,7 @@ public class TileEntityComponent extends TileEntityShown {
                 } else {
                     ItemStack newitem = item.copy();
                     newitem.stackSize = 1;
-                    if (user.inventory.addItemStackToInventory(newitem)) {
+                    if (PlayerStorage.pickUpOne(user, newitem)) {
                         --stackSize;
                     }
                 }

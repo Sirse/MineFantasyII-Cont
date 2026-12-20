@@ -25,6 +25,7 @@ import minefantasy.mf2.api.archery.IArrowMF;
 import minefantasy.mf2.api.archery.IArrowRetrieve;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.api.weapon.IDamageType;
 import minefantasy.mf2.config.ConfigWeapon;
@@ -661,7 +662,7 @@ public class EntityArrowMF extends EntityArrow implements IProjectile, IDamageTy
         if (isDead || worldObj.isRemote || !inGround || arrowShake > 0 || PlayerModeHelper.isSpectator(player)) return;
         if (canBePickedUp == 1) {
             ItemStack pickup = getPickedUpItem();
-            if (pickup == null || pickup.stackSize != 1 || !player.inventory.addItemStackToInventory(pickup)) return;
+            if (!PlayerStorage.pickUpOne(player, pickup)) return;
         } else if (canBePickedUp != 2 || !player.capabilities.isCreativeMode) return;
         // Claim the projectile before notifying listeners.
         canBePickedUp = 0;

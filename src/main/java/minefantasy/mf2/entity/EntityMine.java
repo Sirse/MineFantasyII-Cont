@@ -11,6 +11,7 @@ import net.minecraft.util.Vec3;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
+import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.config.ConfigWeapon;
 import minefantasy.mf2.item.list.ToolListMF;
@@ -45,7 +46,9 @@ public class EntityMine extends EntityExplosive {
     @Override
     public boolean interactFirst(EntityPlayer user) {
         ItemStack tools = user.getHeldItem();
-        if (isDead || fuse < 0
+        if (isDead || user.worldObj != worldObj
+                || PlayerModeHelper.isSpectator(user)
+                || fuse < 0
                 || !user.isSneaking()
                 || tools == null
                 || !(tools.getItem() instanceof ItemEAnvilTools)) {
@@ -57,9 +60,7 @@ public class EntityMine extends EntityExplosive {
             tools.damageItem(1, user);
             if (tools.stackSize <= 0) user.destroyCurrentEquippedItem();
             ItemStack item = ToolListMF.mine_custom.createMine(getCasing(), getFilling(), getFuse(), getPowder(), 1);
-            if (!user.inventory.addItemStackToInventory(item)) {
-                this.entityDropItem(item, 0.0F);
-            }
+            Drops.giveOrDrop(user, item);
         }
         return true;
     }

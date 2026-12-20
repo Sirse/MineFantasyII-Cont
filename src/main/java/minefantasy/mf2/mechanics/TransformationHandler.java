@@ -16,6 +16,7 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import minefantasy.mf2.api.crafting.transformation.TransformationRecipe;
 import minefantasy.mf2.api.crafting.transformation.TransformationRecipes;
 import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 
@@ -93,7 +94,7 @@ public class TransformationHandler {
             return;
         }
         if (matchedRecipe.consumable != null && !player.capabilities.isCreativeMode
-                && consumableSlot(player, matchedRecipe.consumable) < 0) {
+                && !PlayerStorage.has(player, matchedRecipe.consumable)) {
             world.playSoundEffect(x + 0.5D, y + 0.5D, z + 0.5D, "note.hat", 1.0F, 0.5F);
             return;
         }
@@ -110,7 +111,7 @@ public class TransformationHandler {
                             return false;
                         }
                         return matchedRecipe.consumable == null || player.capabilities.isCreativeMode
-                                || consume(player, matchedRecipe.consumable);
+                                || PlayerStorage.consume(player, matchedRecipe.consumable);
                     }
                 });
         if (!applied) return;
@@ -144,32 +145,6 @@ public class TransformationHandler {
                 player.destroyCurrentEquippedItem();
             }
         }
-    }
-
-    /** The inventory slot holding enough of the consumable, or -1. */
-    private static int consumableSlot(EntityPlayer player, ItemStack required) {
-        ItemStack[] inventory = player.inventory.mainInventory;
-        for (int slot = 0; slot < inventory.length; slot++) {
-            ItemStack stack = inventory[slot];
-            if (stack != null && required.isItemEqual(stack) && stack.stackSize >= required.stackSize) {
-                return slot;
-            }
-        }
-        return -1;
-    }
-
-    private static boolean consume(EntityPlayer player, ItemStack required) {
-        int slot = consumableSlot(player, required);
-        if (slot < 0) {
-            return false;
-        }
-        ItemStack[] inventory = player.inventory.mainInventory;
-        inventory[slot].stackSize -= required.stackSize;
-        if (inventory[slot].stackSize <= 0) {
-            inventory[slot] = null;
-        }
-        player.inventory.markDirty();
-        return true;
     }
 
     private void dropStack(World world, int x, int y, int z, ItemStack stack) {
