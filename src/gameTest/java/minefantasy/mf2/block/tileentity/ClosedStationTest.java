@@ -90,9 +90,14 @@ public class ClosedStationTest {
             assertTrue(what + ": no slot 0", slot >= 0);
             station.setInventorySlotContents(0, new ItemStack(Items.coal, 8));
             assertTrue(what + ": refused a player beside it", window.canInteractWith(player));
+            assertNotNull(what + ": valid direct transfer failed", window.transferStackInSlot(player, slot));
+            assertNull(what + ": station kept the transferred stack", station.getStackInSlot(0));
+            player.inventory.clearInventory(null, -1);
+            station.setInventorySlotContents(0, new ItemStack(Items.coal, 8));
 
             leave.apply(helper, at, player);
             assertFalse(what + ": stayed usable", window.canInteractWith(player));
+            assertNull(what + ": direct transfer bypassed access", window.transferStackInSlot(player, slot));
             window.slotClick(slot, 0, 0, player);
             window.slotClick(slot, 0, 1, player);
             assertNull(what + ": the cursor took from it", player.inventory.getItemStack());

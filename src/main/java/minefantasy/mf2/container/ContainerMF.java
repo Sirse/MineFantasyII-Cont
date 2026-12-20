@@ -275,7 +275,7 @@ public abstract class ContainerMF extends Container {
 
     @Override
     public ItemStack transferStackInSlot(EntityPlayer player, int index) {
-        if (stationSlots < 0 || index < 0 || index >= inventorySlots.size()) {
+        if (stationSlots < 0 || index < 0 || index >= inventorySlots.size() || !canInteractWith(player)) {
             return null;
         }
         Slot slot = (Slot) inventorySlots.get(index);
