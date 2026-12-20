@@ -49,7 +49,7 @@ public class ItemLance extends ItemSpearMF {
             boolean properHit) {
         float dam = super.modifyDamage(item, wielder, hit, initialDam, properHit);
         if (hit instanceof EntityLivingBase) {
-            return joust((EntityLivingBase) hit, wielder, dam);
+            return joust(item, (EntityLivingBase) hit, wielder, dam, properHit);
         }
         return dam;
     }
@@ -84,6 +84,11 @@ public class ItemLance extends ItemSpearMF {
     }
 
     public float joust(EntityLivingBase target, EntityLivingBase attacker, float dam) {
+        return joust(attacker.getHeldItem(), target, attacker, dam, true);
+    }
+
+    private float joust(ItemStack lance, EntityLivingBase target, EntityLivingBase attacker, float dam,
+            boolean properHit) {
         float speedMod = 20F;
         float speedCap = 5F;
 
@@ -92,7 +97,8 @@ public class ItemLance extends ItemSpearMF {
             float speed = (float) Math.hypot(mount.motionX, mount.motionZ) * speedMod;
             if (speed > speedCap) speed = speedCap;
 
-            dam += getJoustDamage(target.getHeldItem()) / speedCap * speed;
+            dam += getJoustDamage(lance) / speedCap * speed;
+            if (!properHit || attacker.worldObj.isRemote) return dam;
 
             if (attacker instanceof EntityPlayer) {
                 ((EntityPlayer) attacker).onCriticalHit(target);
