@@ -257,11 +257,8 @@ public class ItemComponentMF extends Item implements ITieredComponent, IPiledCom
 
     @Override
     @SideOnly(Side.CLIENT)
-    //// Probably not the cleanest way to do this, but I decided to because for this
-    //// item,
-    /// the color will always be only one layer from only one material
-
     public int getColorFromItemStack(ItemStack item, int layer) {
+        // Custom components have a single layer tinted by the main material.
         if (isCustom) {
             CustomMaterial mat = CustomMaterial.getMaterialFor(item, CustomToolHelper.slot_main);
             if (mat != null) return mat.getColourInt();

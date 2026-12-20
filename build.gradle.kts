@@ -5,8 +5,8 @@ plugins {
   id("java-library")
   id("org.jetbrains.gradle.plugin.idea-ext") version "1.4.1"
   id("eclipse")
-  id("com.gtnewhorizons.retrofuturagradle") version "2.0.4"
-  id("com.diffplug.spotless") version "6.25.0"
+  id("com.gtnewhorizons.retrofuturagradle") version "2.0.8"
+  id("com.diffplug.spotless") version "8.12.0"
 }
 
 group = "minefantasy.mf2.minefantasy2"
@@ -157,9 +157,9 @@ dependencies {
   // Same for Et Futurum Requiem: its registries are filled one way at load completion, never queried back.
   compileOnly("etfuturum:etfuturum:$versionEtFuturum:dev") { isTransitive = false }
 
-  annotationProcessor("org.ow2.asm:asm-debug-all:5.0.4")
-  annotationProcessor("com.google.guava:guava:24.1.1-jre")
-  annotationProcessor("com.google.code.gson:gson:2.8.6")
+  annotationProcessor("org.ow2.asm:asm-debug-all:5.2")
+  annotationProcessor("com.google.guava:guava:33.8.0-jre")
+  annotationProcessor("com.google.code.gson:gson:2.15.0")
   annotationProcessor(mixinProvider)
   implementation(modUtils.enableMixins(mixinProvider, mixinRefMap))
 
