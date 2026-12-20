@@ -10,7 +10,6 @@ import net.minecraft.nbt.NBTTagCompound;
 import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.Requirements;
-import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.recipe.CheckResult;
@@ -25,20 +24,16 @@ import minefantasy.mf2.api.rpg.SkillList;
 import minefantasy.mf2.block.crafting.BlockEngineerTanner;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.item.list.ComponentListMF;
+import minefantasy.mf2.mechanics.ProtectionHelper;
 
-public class TileEntityTanningRack extends TileEntityStation implements Diagnosis.Source {
+public class TileEntityTanningRack extends TileEntityBatchStation implements Diagnosis.Source {
 
-    public ItemStack[] items = new ItemStack[2];
-    public float progress;
-    public float maxProgress;
     public String tex = "";
     /** The rack's own tier; it does not limit what the rack tans. */
     public int tier = 0;
     public String toolType = "knife";
     /** The tool tier the hide on the rack needs. */
     public int toolTier = -1;
-    /** The work the progress belongs to, kept across saves, and what watchers last got. */
-    private final CraftState craft = new CraftState();
     public float prevAcTime;
     public float acTime;
     private int tempTicksExisted = 0;
@@ -49,6 +44,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
     }
 
     public TileEntityTanningRack(int tier, String tex) {
+        super(2);
         this.tier = tier;
         this.tex = tex;
     }
@@ -61,94 +57,78 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         if (tempTicksExisted == 10) {
             blockMetadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
         }
-        if (isAutomated()) {
-            if (acTime > 0) {
-                acTime -= (1F / 20);
-            }
+        if (acTime > 0) {
+            acTime = Math.max(0F, acTime - 0.05F);
+            if (!worldObj.isRemote) saveLater();
         }
     }
 
     public boolean interact(EntityPlayer player, boolean leftClick, boolean leverPull) {
-        if (PlayerModeHelper.isSpectator(player)) return false;
-        boolean handled = applyInteraction(player, leftClick, leverPull);
-        if (!worldObj.isRemote) sendState(true);
-        return handled;
-    }
-
-    private boolean applyInteraction(EntityPlayer player, boolean leftClick, boolean leverPull) {
-        if (leverPull && acTime > 0) {
-            return true;
-        }
+        if (!beginInteraction(player)) return false;
+        if (leverPull && !isAutomated()) return worldObj.isRemote;
+        if (leverPull && acTime > 0) return true;
 
         ItemStack held = player.getHeldItem();
-
         String tool = ToolHelper.getCrafterTool(held);
-        if (items[1] != null && (leverPull || tool.equalsIgnoreCase(toolType) || ToolHelper.isCraftingTool(tool))) {
-            if (worldObj.isRemote) return leverPull || tool.equalsIgnoreCase(toolType);
-            CraftPlan active = currentPlan();
-            if (active == null || !active.canApplySpilling(CraftInventory.of(this, 64))) return true;
-            toolType = active.require(MFRecipeKeys.TOOL, "knife");
-            toolTier = active.require(MFRecipeKeys.TOOL_TIER, -1);
-            maxProgress = active.require(MFRecipeKeys.TIME, 0F);
-            if (!leverPull && !tool.equalsIgnoreCase(toolType)) return false;
-            if (leverPull || requirements().check(Requirements.TANNING, player, 0).allows()) {
-                float efficiency = leverPull ? 100F : GridProject.hit(player, ToolHelper.getCrafterEfficiency(held));
-                if (!leverPull) {
-                    ToolHelper.wearCrafterTool(player);
-                } else {
-                    Sounds.at(this, "tile.piston.out", 0.75F, 0.85F);
-                    acTime = 1.0F;
-                    syncAnimation();
-                }
-                progress += efficiency;
-                saveLater();
-                if (toolType.equalsIgnoreCase("shears")) {
-                    Sounds.at(this, "mob.sheep.shear", 1.0F, 1.0F);
-                } else {
-                    Sounds.at(this, "dig.cloth", 1.0F, 1.0F);
-                }
-                CraftPlan plan = progress >= maxProgress ? currentPlan() : null;
-                if (plan != null && finish(plan)) {
-                    if (RPGElements.isSystemActive) {
-                        SkillList.artisanry.addXP(player, 1);
-                    }
-                    if (isShabbyRack() && rand.nextInt(10) == 0) {
-                        int scraps = rand.nextInt(10);
-                        for (int a = 0; a < scraps; a++) {
-                            ItemStack plank = ComponentListMF.plank.construct("ScrapWood");
-                            Sounds.at(this, "mob.zombie.woodbreak", 1.0F, 1.5F);
-                            InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, plank);
-                        }
-                        worldObj.setBlockToAir(xCoord, yCoord, zCoord);
-                        return true;
-                    }
-                }
-            }
-            return true;
+        boolean hasTool = ToolHelper.isCraftingTool(tool);
+        if (items[0] != null && (leverPull || hasTool || toolType.equalsIgnoreCase(tool))) {
+            if (worldObj.isRemote) return leverPull || toolType.equalsIgnoreCase(tool);
+            boolean handled = work(player, tool, leverPull);
+            if (!isInvalid()) sendState(false);
+            if (handled) return true;
         }
-        if (!leftClick && !ToolHelper.isCraftingTool(tool)) {
-            // Item placement
-            ItemStack item = items[0];
-            if (item == null) {
-                RecipeEntry<ProcessRecipe> entry = held == null || held.getItem() instanceof ItemBlock ? null
-                        : MFRecipes.find(MFRecipes.TANNING, held);
-                if (entry != null) {
-                    int amount = entry.getRecipe().getInput().getAmount();
-                    if (!placeBatch(player, held, amount)) return false;
-                    if (worldObj.isRemote) return true;
-                    updateRecipe();
-                    Sounds.at(this, "mob.horse.leather", 1.0F, 1.0F);
-                    return true;
-                }
-            } else {
-                if (worldObj.isRemote) return true;
-                takeFromStation(player, 0);
-                updateRecipe();
-                Sounds.at(this, "mob.horse.leather", 1.0F, 1.0F);
-                return true;
-            }
+        if (leftClick || hasTool) return false;
+        if (items[0] == null) {
+            RecipeEntry<ProcessRecipe> entry = held == null || held.getItem() instanceof ItemBlock ? null
+                    : MFRecipes.find(MFRecipes.TANNING, held);
+            if (entry == null || !placeBatch(player, held, entry.getRecipe().getInput().getAmount())) return false;
+        } else if (!worldObj.isRemote) {
+            takeBatch(player);
         }
-        return false;
+        if (!worldObj.isRemote) Sounds.at(this, "mob.horse.leather", 1F, 1F);
+        return true;
+    }
+
+    private boolean work(EntityPlayer player, String tool, boolean leverPull) {
+        boolean wasWorking = craft.isRunning();
+        CraftPlan active = currentPlan();
+        if (active == null) return wasWorking || craft.isRunning();
+        if (!active.canApplySpilling(CraftInventory.of(this, 64))) return true;
+        Requirements required = Requirements.of(active);
+        if (!leverPull && !required.getTool().equalsIgnoreCase(tool)) return false;
+        if (!leverPull && !required.check(Requirements.TANNING, player, 0).allows()) return true;
+
+        if (leverPull) {
+            acTime = 1F;
+            syncAnimation();
+            Sounds.at(this, "tile.piston.out", 0.75F, 0.85F);
+            progress += 100F;
+        } else {
+            progress += GridProject.toolHit(player, 1F, ToolHelper.isCraftingTool(tool));
+        }
+        saveLater();
+        Sounds.at(this, "shears".equalsIgnoreCase(required.getTool()) ? "mob.sheep.shear" : "dig.cloth", 1F, 1F);
+        if (progress >= active.require(MFRecipeKeys.TIME, 0F) && finish(active)) {
+            if (RPGElements.isSystemActive) SkillList.artisanry.addXP(player, 1);
+            tryBreakRack(player);
+        }
+        return true;
+    }
+
+    /** The completed hide belongs to the player even when protection prevents the rack breaking. */
+    private void tryBreakRack(EntityPlayer player) {
+        if (isInvalid() || !isShabbyRack() || rand.nextInt(10) != 0) return;
+        if (!ProtectionHelper.canBreak(player, worldObj, xCoord, yCoord, zCoord)
+                || worldObj.getTileEntity(xCoord, yCoord, zCoord) != this
+                || !isShabbyRack()
+                || !worldObj.setBlockToAir(xCoord, yCoord, zCoord))
+            return;
+
+        int scraps = rand.nextInt(10);
+        if (scraps > 0) Sounds.at(this, "mob.zombie.woodbreak", 1F, 1.5F);
+        for (int i = 0; i < scraps; i++) {
+            InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, ComponentListMF.plank.construct("ScrapWood"));
+        }
     }
 
     /** The lever was pulled: the swing goes out once, then plays on its own on every side. */
@@ -182,31 +162,20 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
                         .getCandidates());
     }
 
-    /** What the hide on the rack asks of the tool; a lever pull or a machine works it with none. */
-    private Requirements requirements() {
-        return new Requirements(toolType, toolTier, 0, "");
-    }
-
     private static Requirements requirements(ProcessRecipe recipe) {
         return new Requirements(recipe.get(MFRecipeKeys.TOOL, "knife"), recipe.get(MFRecipeKeys.TOOL_TIER, -1), 0, "");
     }
 
+    @Override
     public void updateRecipe() {
-        RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.TANNING, items[0]);
-        if (entry == null) {
-            setInventorySlotContents(1, null);
-            progress = maxProgress = 0;
-            toolTier = -1;
-        } else {
-            ProcessRecipe recipe = entry.getRecipe();
-            setInventorySlotContents(1, recipe.getOutput());
-            toolTier = recipe.get(MFRecipeKeys.TOOL_TIER, -1);
-            maxProgress = recipe.get(MFRecipeKeys.TIME, 0F);
-            toolType = recipe.get(MFRecipeKeys.TOOL, "knife");
-        }
-        if (!craft.follow(plan(entry))) {
-            progress = 0;
-        }
+        bind(plan(MFRecipes.find(MFRecipes.TANNING, items[0])));
+    }
+
+    private void bind(CraftPlan plan) {
+        items[1] = plan == null ? null : plan.getProduct();
+        toolTier = plan == null ? -1 : plan.require(MFRecipeKeys.TOOL_TIER, -1);
+        toolType = plan == null ? "knife" : plan.require(MFRecipeKeys.TOOL, "knife");
+        bindBatch(plan);
     }
 
     /** The work on the rack as the recipe asks for it now: what it takes from the rack and what it leaves there. */
@@ -215,9 +184,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
             return null;
         }
         ProcessRecipe recipe = entry.getRecipe();
-        return CraftPlan.builder(entry.getId(), MFRecipes.TANNING.published().getGeneration(), 0)
-                .use(0, recipe.getInput(), items[0]).output(recipe.getOutput())
-                .require(MFRecipeKeys.TIME, recipe.get(MFRecipeKeys.TIME, 0F))
+        return processPlan(MFRecipes.TANNING, entry, 0, 0).require(MFRecipeKeys.TIME, recipe.get(MFRecipeKeys.TIME, 0F))
                 .require(MFRecipeKeys.TOOL, recipe.get(MFRecipeKeys.TOOL, "knife"))
                 .require(MFRecipeKeys.TOOL_TIER, recipe.get(MFRecipeKeys.TOOL_TIER, -1)).build();
     }
@@ -232,7 +199,7 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         if (craft.holds(plan)) {
             return plan;
         }
-        updateRecipe();
+        bind(plan);
         return null;
     }
 
@@ -248,18 +215,14 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
 
     /** Pays for the work and leaves the product on the rack; returned containers without room drop off it. */
     boolean finish(CraftPlan plan) {
-        boolean paid = applyInPlace(plan);
-        updateRecipe();
-        return paid;
+        return worldObj != null && !worldObj.isRemote
+                && plan != null
+                && plan.sameAs(currentPlan())
+                && finishBatch(plan);
     }
 
     public boolean doesPlayerKnowCraft(EntityPlayer thePlayer) {
         return true;
-    }
-
-    public int getProgressBar(int i) {
-        if (maxProgress <= 0) return 0;
-        return Math.max(0, Math.min(i, (int) (i / maxProgress * progress)));
     }
 
     public String getResultName() {
@@ -272,17 +235,14 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
-        acTime = nbt.getFloat("acTime");
+        acTime = swing(nbt.getFloat("acTime"));
         prevAcTime = acTime;
         tex = nbt.getString("tex");
         tier = nbt.getInteger("tier");
-        progress = nbt.getFloat("Progress");
-        craft.read(nbt);
-        maxProgress = nbt.getFloat("maxProgress");
         toolType = nbt.getString("toolType");
         toolTier = nbt.getInteger("ToolTier");
 
-        items = InventorySlots.read(nbt, "Items", items.length);
+        if (items[0] == null) items[1] = null;
     }
 
     @Override
@@ -291,18 +251,9 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         nbt.setFloat("acTime", acTime);
         nbt.setString("tex", tex);
         nbt.setInteger("tier", tier);
-        nbt.setFloat("Progress", progress);
-        craft.write(nbt);
-        nbt.setFloat("maxProgress", maxProgress);
         nbt.setString("toolType", toolType);
         nbt.setInteger("ToolTier", toolTier);
 
-        InventorySlots.write(nbt, "Items", items);
-    }
-
-    // INVENTORY
-    public void onInventoryChanged() {
-        sendState(false);
     }
 
     @Override
@@ -310,23 +261,8 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         return "tile.tanner.name";
     }
 
-    @Override
-    public int getInventoryStackLimit() {
-        return 1;
-    }
-
-    @Override
-    public boolean isItemValidForSlot(int slot, ItemStack item) {
-        return false;
-    }
-
     private boolean isShabbyRack() {
         return worldObj.getBlock(xCoord, yCoord, zCoord) == BlockListMF.tanner;
-    }
-
-    @Override
-    protected ItemStack[] slots() {
-        return items;
     }
 
     @Override
@@ -338,22 +274,18 @@ public class TileEntityTanningRack extends TileEntityStation implements Diagnosi
         return state;
     }
 
-    /** readFromNBT only fills the slots it finds, so they are cleared first, or a removed hide would linger. */
-    @Override
-    public void show(NBTTagCompound state) {
-        if (state.hasKey("Swing")) {
-            acTime = prevAcTime = state.getFloat("Swing");
-            return;
-        }
-        float swing = acTime;
-        items = new ItemStack[items.length];
-        readFromNBT(state);
-        acTime = prevAcTime = swing;
+    private static float swing(float value) {
+        return Float.isFinite(value) ? Math.min(1F, Math.max(0F, value)) : 0F;
     }
 
     @Override
-    public Role role(int slot) {
-        // Slot 1 only shows what the hide becomes; it is no item to take
-        return slot == 0 ? Role.WORK : Role.NONE;
+    public void show(NBTTagCompound state) {
+        if (state.hasKey("Swing")) {
+            acTime = prevAcTime = swing(state.getFloat("Swing"));
+            return;
+        }
+        float swing = acTime;
+        readFromNBT(state);
+        acTime = prevAcTime = swing;
     }
 }

@@ -14,36 +14,30 @@ import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.cooking.CookRecipe;
 import minefantasy.mf2.api.crafting.IHeatSource;
 import minefantasy.mf2.api.crafting.IHeatUser;
-import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.block.crafting.BlockRoast;
 import minefantasy.mf2.block.list.BlockListMF;
 
-public class TileEntityRoast extends TileEntityStation implements IHeatUser {
+public class TileEntityRoast extends TileEntityBatchStation implements IHeatUser {
 
     /**
      * Enable high temperatures ruin cooking
      */
     public static boolean enableOverheat = true;
-    public ItemStack[] items = new ItemStack[1];
-    public float progress;
-    public float maxProgress;
     public String texname = "basic";
     private Random rand = new Random();
     private int ticksExisted;
-    private boolean refreshPending;
-    /** The work the progress belongs to, kept across saves, and what watchers last got. */
-    private final CraftState craft = new CraftState();
     private boolean isOvenTemp;
 
-    public TileEntityRoast() {}
+    public TileEntityRoast() {
+        super(1);
+    }
 
     @Override
     public void updateEntity() {
         super.updateEntity();
         ++ticksExisted;
-        if (refreshPending) updateRecipe();
         if (ticksExisted == 10) {
             blockMetadata = worldObj.getBlockMetadata(xCoord, yCoord, zCoord);
             if (!worldObj.isRemote && items[0] != null) restoreRecipe();
@@ -83,8 +77,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     public boolean interact(EntityPlayer player) {
-        if (player == null || player.worldObj != worldObj || PlayerModeHelper.isSpectator(player)) return false;
-        if (refreshPending) updateRecipe();
+        if (!beginInteraction(player)) return false;
         ItemStack held = player.getHeldItem();
         ItemStack item = items[0];
         if (item == null) {
@@ -100,8 +93,7 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
             }
         } else {
             if (worldObj.isRemote) return true;
-            takeFromStation(player, 0);
-            if (refreshPending) updateRecipe();
+            takeBatch(player);
             return true;
         }
         return false;
@@ -131,43 +123,20 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
             if (progress < maxProgress) return;
         }
 
-        // Even a recipe producing an identical stack must earn its next batch from zero.
-        progress = 0;
-        saveLater();
-        if (!applyInPlace(burnt ? batch.burntPlan() : batch.plan)) updateRecipe();
+        finishBatch(burnt ? batch.burntPlan() : batch.plan);
     }
 
     private CookingBatch batch() {
         return CookingBatch.find(items[0], isOven());
     }
 
-    /**
-     * A hopper can restore the original stack immediately after taking one item. Wait for that rollback before
-     * discarding work or sending an empty slot.
-     */
     @Override
-    public void onInventoryChanged() {
-        refreshPending = worldObj != null && !worldObj.isRemote;
-    }
-
-    @Override
-    public void setInventorySlotContents(int slot, ItemStack stack) {
-        super.setInventorySlotContents(slot, stack);
-        if (refreshPending) updateRecipe();
-    }
-
     public void updateRecipe() {
         bind(batch());
     }
 
     private void bind(CookingBatch batch) {
-        refreshPending = false;
-        maxProgress = batch == null ? 0 : batch.found.recipe.getTime();
-        if (!craft.follow(batch == null ? null : batch.plan)) {
-            if (progress != 0 && worldObj != null && !worldObj.isRemote) saveLater();
-            progress = 0;
-        }
-        sendState(false);
+        bindBatch(batch == null ? null : batch.plan);
     }
 
     /** Keep the saved binding until the first cooking step checks the current recipe against it. */
@@ -175,11 +144,6 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
         CookRecipe.Found found = CookRecipe.find(items[0], isOven());
         maxProgress = found == null ? 0 : found.recipe.getTime();
         sendState(false);
-    }
-
-    public int getProgressBar(int i) {
-        if (maxProgress <= 0) return 0;
-        return Math.max(0, Math.min(i, (int) (i / maxProgress * progress)));
     }
 
     public String getResultName() {
@@ -211,45 +175,8 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     @Override
-    public void readFromNBT(NBTTagCompound nbt) {
-        super.readFromNBT(nbt);
-        progress = nbt.getFloat("Progress");
-        craft.read(nbt);
-        refreshPending = false;
-        maxProgress = nbt.getFloat("maxProgress");
-        if (!Float.isFinite(maxProgress) || maxProgress < 0) maxProgress = 0;
-        if (!craft.isRunning() || !Float.isFinite(progress) || progress < 0 || progress >= maxProgress) progress = 0;
-
-        items = InventorySlots.read(nbt, "Items", items.length);
-        if (items[0] == null) {
-            craft.follow(null);
-            progress = maxProgress = 0;
-        }
-    }
-
-    @Override
-    public void writeToNBT(NBTTagCompound nbt) {
-        super.writeToNBT(nbt);
-        nbt.setFloat("Progress", items[0] == null ? 0 : progress);
-        craft.write(nbt);
-        nbt.setFloat("maxProgress", items[0] == null ? 0 : maxProgress);
-
-        InventorySlots.write(nbt, "Items", items);
-    }
-
-    @Override
     public String getInventoryName() {
         return "tile.roast.name";
-    }
-
-    @Override
-    public int getInventoryStackLimit() {
-        return 1;
-    }
-
-    @Override
-    public boolean isItemValidForSlot(int slot, ItemStack item) {
-        return false;
     }
 
     @Override
@@ -282,11 +209,6 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     }
 
     @Override
-    protected ItemStack[] slots() {
-        return items;
-    }
-
-    @Override
     protected NBTTagCompound describe() {
         NBTTagCompound state = new NBTTagCompound();
         writeToNBT(state);
@@ -296,10 +218,5 @@ public class TileEntityRoast extends TileEntityStation implements IHeatUser {
     @Override
     public void show(NBTTagCompound state) {
         readFromNBT(state);
-    }
-
-    @Override
-    public Role role(int slot) {
-        return Role.WORK;
     }
 }

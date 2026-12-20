@@ -7,7 +7,11 @@ import static minefantasy.mf2.gametest.TestItems.*;
 import java.util.Random;
 
 import net.minecraft.block.Block;
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntityHopper;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
@@ -22,6 +26,7 @@ import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.recipe.RecipeMetadata;
 import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.gametest.DenyAll;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.list.ToolListMF;
@@ -155,6 +160,134 @@ public class TanningRackTest {
                 assertEquals(0F, rack.progress, 0F);
                 assertSame(emptyCell, rack.getStackInSlot(0).getItem());
             }
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void rejectedHopperTransferPreservesRackWork(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            batches(50F);
+            helper.setBlock(1, 1, 1, Blocks.hopper);
+            helper.setBlock(1, 2, 1, BlockListMF.advTanner);
+            TileEntityHopper hopper = helper.assertTileEntityPresent(TileEntityHopper.class, 1, 1, 1);
+            TileEntityTanningRack rack = helper.assertTileEntityPresent(TileEntityTanningRack.class, 1, 2, 1);
+            rack.setInventorySlotContents(0, new ItemStack(emptyCell, 2));
+            FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+            user.setCurrentItemOrArmor(0, new ItemStack(ToolListMF.knifeStone));
+            rack.interact(user, true, false);
+            float worked = rack.progress;
+            assertTrue(worked > 0);
+
+            for (int i = 0; i < 5; i++) hopper.setInventorySlotContents(i, new ItemStack(Items.stick, 63));
+            assertFalse(TileEntityHopper.func_145891_a(hopper));
+            rack.updateEntity();
+            assertEquals(worked, rack.progress, 0F);
+            assertEquals(2, rack.getStackInSlot(0).stackSize);
+            assertSame(flour, rack.getStackInSlot(1).getItem());
+
+            hopper.setInventorySlotContents(0, null);
+            assertTrue(TileEntityHopper.func_145891_a(hopper));
+            rack.updateEntity();
+            assertEquals(0F, rack.progress, 0F);
+            assertNull(rack.getStackInSlot(1));
+            assertSame(emptyCell, hopper.getStackInSlot(0).getItem());
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void protectedShabbyRackKeepsTheFinishedLeather(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityTanningRack rack = rack(helper, BlockListMF.tanner);
+            try (Overrides ignored = new Overrides().listen(new DenyAll())) {
+                cut(helper, rack);
+                cut(helper, rack);
+            }
+            assertSame(rack, helper.assertTileEntityPresent(TileEntityTanningRack.class, 1, 1, 1));
+            assertSame(flour, rack.getStackInSlot(0).getItem());
+            assertEquals(1, rack.getStackInSlot(0).stackSize);
+            assertNull(rack.getStackInSlot(1));
+            assertEquals(0, dropped(flour));
+            assertEquals(0, dropped(seed));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void onlyTheEngineerRackUsesLeverWorkAndSavesRecovery(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            batches(150F);
+            FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+            helper.setBlock(1, 1, 1, BlockListMF.advTanner);
+            TileEntityTanningRack plain = helper.assertTileEntityPresent(TileEntityTanningRack.class, 1, 1, 1);
+            plain.setInventorySlotContents(0, new ItemStack(emptyCell, 2));
+            assertFalse(plain.interact(user, false, true));
+            assertEquals(0F, plain.progress, 0F);
+            assertEquals(2, plain.getStackInSlot(0).stackSize);
+            helper.setBlock(2, 1, 1, BlockListMF.engTanner);
+            TileEntityTanningRack machine = helper.assertTileEntityPresent(TileEntityTanningRack.class, 2, 1, 1);
+            user.setCurrentItemOrArmor(0, new ItemStack(emptyCell, 2));
+            assertTrue(machine.interact(user, false, false));
+            assertTrue(machine.interact(user, false, true));
+            assertTrue(machine.interact(user, false, true));
+            assertEquals(100F, machine.progress, 0F);
+            NBTTagCompound saved = new NBTTagCompound();
+            machine.writeToNBT(saved);
+            machine.readFromNBT(saved);
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld()
+                    .getChunkFromBlockCoords(machine.xCoord, machine.zCoord);
+            chunk.isModified = false;
+            for (int tick = 0; tick < 19; tick++) machine.updateEntity();
+            assertTrue(chunk.isModified);
+            machine.interact(user, false, true);
+            assertEquals(100F, machine.progress, 0F);
+            machine.updateEntity();
+            assertEquals(0F, machine.acTime, 0F);
+            BlockListMF.engTanner.onBlockActivated(
+                    helper.getWorld(),
+                    machine.xCoord,
+                    machine.yCoord,
+                    machine.zCoord,
+                    user,
+                    1,
+                    0,
+                    0,
+                    0);
+            assertSame(flour, machine.getStackInSlot(0).getItem());
+            assertEquals(0F, machine.progress, 0F);
+            assertNull(machine.getStackInSlot(1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void staleRackPlanCannotPayAfterReload(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            batches(50F);
+            TileEntityTanningRack rack = place(new TileEntityTanningRack());
+            rack.setInventorySlotContents(0, new ItemStack(emptyCell, 2));
+            minefantasy.mf2.api.recipe.CraftPlan old = rack.currentPlan();
+            assertNotNull(old);
+            batches(75F);
+            assertFalse(rack.finish(old));
+            assertEquals(2, rack.getStackInSlot(0).stackSize);
+            assertEquals(75F, rack.maxProgress, 0F);
+            assertTrue(rack.finish(rack.currentPlan()));
+            assertFalse(rack.finish(old));
+            assertSame(flour, rack.getStackInSlot(0).getItem());
         } finally {
             Stations.end();
         }
