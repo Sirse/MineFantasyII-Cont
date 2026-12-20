@@ -1,5 +1,6 @@
 package minefantasy.mf2.block.tileentity;
 
+import java.util.Arrays;
 import java.util.Random;
 
 import net.minecraft.block.Block;
@@ -15,6 +16,7 @@ import minefantasy.mf2.api.crafting.IHeatUser;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.Requirements;
 import minefantasy.mf2.api.heating.AmbientTemperature;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.recipe.CheckResult;
@@ -31,8 +33,8 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
 
     // Constants
     private static final int GRID_SLOT_COUNT = 9;
-    private static final int OUTPUT_SLOT = 9;
-    private static final int INVENTORY_SIZE = 10;
+    private static final int OUTPUT_SLOT = GRID_SLOT_COUNT;
+    private static final int INVENTORY_SIZE = OUTPUT_SLOT + 1;
     private static final float BASE_PROGRESS_MAX = 400F;
     private static final float ADVANCED_PROGRESS_MAX = 2000F;
     private static final float SMELT_TEMPERATURE_THRESHOLD = 600F;
@@ -68,10 +70,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
     public void updateEntity() {
         super.updateEntity();
 
-        if (!worldObj.isRemote && recipeCacheDirty) {
-            updateCachedRecipe();
-            recipeCacheDirty = false;
-        }
+        if (!worldObj.isRemote && recipeCacheDirty) updateCachedRecipe();
 
         if (cachedTier < 0) {
             refreshStructureCache();
@@ -85,7 +84,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
         }
 
         float workingHeat = getWorkingHeat();
-        boolean wasHot = getIsHot(workingHeat);
+        boolean wasHot = workingHeat > 0;
         this.temperature = getTemperature(workingHeat);
         this.progressMax = ((getTier() >= 2) ? ADVANCED_PROGRESS_MAX : BASE_PROGRESS_MAX) * smeltTime;
 
@@ -121,20 +120,13 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
         }
     }
 
-    private boolean getIsHot(float workingHeat) {
-        if (this.getTier() >= 2) {
-            return this.isCoated();
-        }
-        return workingHeat > 0;
-    }
-
     private void onAutoSmelt() {
         Sounds.at(this, "random.fizz", 1.0F, 1.0F);
         Sounds.at(this, "random.piston.out", 1.0F, 1.0F);
     }
 
     public void smeltItem() {
-        smeltItem(getWorkingHeat());
+        if (!worldObj.isRemote) smeltItem(getWorkingHeat());
     }
 
     private boolean smeltItem(float workingHeat) {
@@ -169,21 +161,27 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
 
     private boolean canSmelt(float workingHeat) {
         ensureRecipeIsCurrent();
-        if (workingHeat <= 0 || this.cachedRecipeOutput == null) {
-            return false;
-        }
-        for (int i = 0; i < GRID_SLOT_COUNT; i++) {
-            if (inventory[i] != null && inventory[i].stackSize < getRequiredAmount(i)) {
-                return false;
-            }
-        }
+        return smeltingProblem(workingHeat) == null;
+    }
 
-        return canFitOutput(OUTPUT_SLOT, cachedRecipeOutput);
+    /** The furnace owns the overflow. Never mutate its stack or expose an input slot to the transfer. */
+    public ItemStack acceptBlastOutput(ItemStack result) {
+        if (worldObj.isRemote || result == null || result.getItem() == null || result.stackSize <= 0) return result;
+        ItemStack existing = getStackInSlot(OUTPUT_SLOT);
+        int moved = Math.min(result.stackSize, SafeStacks.room(existing, result, getInventoryStackLimit()));
+        if (moved == 0) return result;
+        ItemStack merged = existing == null ? result.copy() : existing.copy();
+        merged.stackSize = moved + (existing == null ? 0 : existing.stackSize);
+        setInventorySlotContents(OUTPUT_SLOT, merged);
+        if (moved == result.stackSize) return null;
+        ItemStack remainder = result.copy();
+        remainder.stackSize -= moved;
+        return remainder;
     }
 
     /** Reads the last recipe lookup; a reload waits for the next normal station update. */
     public ItemStack getShownResult() {
-        return cachedRecipeVersion == AlloyRecipes.getVersion() && cachedRecipeOutput != null
+        return !recipeCacheDirty && cachedRecipeVersion == AlloyRecipes.getVersion() && cachedRecipeOutput != null
                 ? cachedRecipeOutput.copy()
                 : null;
     }
@@ -193,13 +191,17 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
         if (recipeCacheDirty || cachedTier < 0 || cachedRecipeVersion != AlloyRecipes.getVersion()) {
             return CheckResult.Reason.of("checking");
         }
-        if (cachedTier >= 1 && !isCoated()) {
+        if (!hasRequiredStructure()) {
             return CheckResult.Reason.of("not_built");
         }
+        return cachedRecipeOutput == null ? CheckResult.Reason.NO_RECIPE : smeltingProblem(sourceHeat());
+    }
+
+    private CheckResult.Reason smeltingProblem(float workingHeat) {
         if (cachedRecipeOutput == null) {
             return CheckResult.Reason.NO_RECIPE;
         }
-        if (getWorkingHeat() <= 0) {
+        if (workingHeat <= 0) {
             return CheckResult.Reason.of("no_heat");
         }
         for (int slot = 0; slot < GRID_SLOT_COUNT; slot++) {
@@ -211,6 +213,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
     }
 
     void updateCachedRecipe() {
+        recipeCacheDirty = false;
         if (!craft.follow(resolvePlan()) && progress != 0) {
             progress = 0;
             saveLater();
@@ -218,10 +221,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
     }
 
     private CraftPlan resolvePlan() {
-        ItemStack[] inputs = new ItemStack[GRID_SLOT_COUNT];
-        for (int i = 0; i < GRID_SLOT_COUNT; i++) {
-            inputs[i] = inventory[i];
-        }
+        ItemStack[] inputs = Arrays.copyOf(inventory, GRID_SLOT_COUNT);
 
         RecipeEntry<Alloy> entry = AlloyRecipes.find(inputs);
         Alloy alloy = entry == null ? null : entry.getRecipe();
@@ -245,7 +245,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
      * that no longer exists. Comparing a registry stamp costs one int per tick instead of a full rescan.
      */
     private void ensureRecipeIsCurrent() {
-        if (cachedRecipeVersion != AlloyRecipes.getVersion()) {
+        if (recipeCacheDirty || cachedRecipeVersion != AlloyRecipes.getVersion()) {
             updateCachedRecipe();
         }
     }
@@ -292,7 +292,7 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
             return;
         }
         cachedTier = block instanceof BlockCrucible ? ((BlockCrucible) block).tier : 0;
-        cachedCoated = computeCoated();
+        cachedCoated = cachedTier < 2 && computeCoated();
     }
 
     public boolean isAuto() {
@@ -308,29 +308,23 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
     }
 
     private float getTemperature(float workingHeat) {
-        if (this.getTier() >= 1 && !isCoated()) {
-            return getAmbientTemperature();
-        }
-        if (getTier() >= 2) {
-            return 5000F;
-        }
+        if (workingHeat <= 0) return getAmbientTemperature();
+        if (getTier() >= 2) return workingHeat;
+        Material material = worldObj.getBlock(xCoord, yCoord - 1, zCoord).getMaterial();
+        if (material == Material.fire || material == Material.lava) return workingHeat;
+        return Math.max(getAmbientTemperature(), workingHeat);
+    }
 
-        Block under = worldObj.getBlock(xCoord, yCoord - 1, zCoord);
-        Material underMaterial = under.getMaterial();
-
-        if (underMaterial == Material.fire) {
-            return 250F;
-        }
-        if (underMaterial == Material.lava) {
-            return 750F;
-        }
-
-        return workingHeat > 0 ? Math.max(getAmbientTemperature(), workingHeat) : getAmbientTemperature();
+    private boolean hasRequiredStructure() {
+        return getTier() < 1 || isCoated();
     }
 
     /** Processing speed uses source heat, never a difference from the current weather. */
     public float getWorkingHeat() {
-        if (getTier() >= 1 && !isCoated()) return 0F;
+        return hasRequiredStructure() ? sourceHeat() : 0F;
+    }
+
+    private float sourceHeat() {
         if (getTier() >= 2) return 5000F;
         Material material = worldObj.getBlock(xCoord, yCoord - 1, zCoord).getMaterial();
         if (material == Material.fire) return 250F;
@@ -408,7 +402,6 @@ public class TileEntityCrucible extends TileEntityContainerStation implements IS
         }
         if (!worldObj.isRemote) {
             updateCachedRecipe();
-            recipeCacheDirty = false;
         }
     }
 

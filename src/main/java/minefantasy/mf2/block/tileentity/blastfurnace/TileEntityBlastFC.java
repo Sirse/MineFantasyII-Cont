@@ -60,7 +60,7 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
         if (!isBuilt) return CheckResult.failure(CheckResult.Reason.of("not_built"));
         ItemStack input = getStackInSlot(1);
         if (input == null) return CheckResult.failure(CheckResult.Reason.MISSING_INPUT);
-        if (tempUses <= 0 && !isCarbon(getStackInSlot(0))) {
+        if (!hasCarbon()) {
             return CheckResult.failure(CheckResult.Reason.of("carbon", 0, 1));
         }
         CraftPlan plan = smeltPlan(input);
@@ -71,7 +71,19 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
     private CraftPlan cachedPlan;
     private long cachedGeneration = -1;
 
-    CraftPlan smeltPlan(ItemStack input) {
+    private boolean hasCarbon() {
+        return tempUses > 0 || isCarbon(getStackInSlot(0));
+    }
+
+    /** The HUD uses the cached structure. Before starting or paying, check the actual bricks. */
+    CraftPlan readyPlan() {
+        ItemStack input = getStackInSlot(1);
+        if (input == null || !hasCarbon()) return null;
+        CraftPlan plan = smeltPlan(input);
+        return plan != null && getIsBuilt() ? plan : null;
+    }
+
+    private CraftPlan smeltPlan(ItemStack input) {
         long generation = MFRecipes.BLAST_FURNACE.published().getGeneration();
         if (generation != cachedGeneration || !ItemStack.areItemStacksEqual(cachedInput, input)) {
             RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.BLAST_FURNACE, input);

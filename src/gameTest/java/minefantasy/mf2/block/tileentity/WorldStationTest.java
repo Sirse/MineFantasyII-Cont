@@ -546,6 +546,51 @@ public class WorldStationTest {
     }
 
     @GameTest
+    public static void blastResumesOnlyItsOriginalChambersAboveAnAutoCrucible(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLAST_FURNACE,
+                            id("blast_furnace", "resume"),
+                            ProcessRecipe.of(Input.of(ore), new ItemStack(bar)),
+                            0));
+            buildTwoChambers(helper);
+            helper.setBlock(2, 1, 2, BlockListMF.crucibleauto);
+            TileEntityCrucible pot = helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 1, 2);
+            TileEntityBlastFH heater = helper.assertTileEntityPresent(TileEntityBlastFH.class, 2, 2, 2);
+            TileEntityBlastFC low = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 3, 2);
+            TileEntityBlastFC high = helper.assertTileEntityPresent(TileEntityBlastFC.class, 2, 4, 2);
+            low.tempUses = high.tempUses = 2;
+            low.setInventorySlotContents(1, new ItemStack(ore));
+            heater.fuel = 10000;
+            heater.updateBuild();
+            heater.updateEntity();
+            assertTrue(heater.progress > 0);
+            heater.progress = TileEntityBlastFH.maxProgress - 1;
+            net.minecraft.nbt.NBTTagCompound saved = new net.minecraft.nbt.NBTTagCompound();
+            heater.writeToNBT(saved);
+            TileEntityBlastFH restored = new TileEntityBlastFH();
+            restored.readFromNBT(saved);
+            helper.getWorld().setTileEntity(heater.xCoord, heater.yCoord, heater.zCoord, restored);
+            high.setInventorySlotContents(1, new ItemStack(ore));
+            restored.updateEntity();
+            assertNull(low.getStackInSlot(1));
+            assertEquals(1, low.tempUses);
+            assertSame(ore, high.getStackInSlot(1).getItem());
+            assertEquals(2, high.tempUses);
+            ItemStack output = pot.getStackInSlot(9);
+            assertSame(bar, output.getItem());
+            assertEquals(1, output.stackSize);
+            assertTrue(pot.canExtractItem(9, output, 0));
+            assertFalse(pot.canInsertItem(0, new ItemStack(ore), 1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void blastRejectsSwappedAndLateRecipes(GameTestHelper helper) {
         Stations.begin(helper);
         try {
