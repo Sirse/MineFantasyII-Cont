@@ -9,14 +9,17 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
+import net.minecraftforge.event.entity.player.ArrowNockEvent;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
+import cpw.mods.fml.common.Loader;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.crafting.engineer.ICrossbowPart;
+import minefantasy.mf2.api.helpers.TacticalManager;
 import minefantasy.mf2.entity.EntityArrowMF;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
@@ -24,6 +27,8 @@ import minefantasy.mf2.item.gadget.ItemCrossbow;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CustomToolListMF;
 import minefantasy.mf2.item.list.ToolListMF;
+import minefantasy.mf2.mechanics.ArrowHandlerMF;
+import xonin.backhand.api.core.BackhandUtils;
 
 /**
  * Ammunition is neither made nor changed by loading and shooting: an arrow a bow of Infinity keeps on the bow is not
@@ -336,6 +341,71 @@ public class AmmoLoadingTest {
             assertTrue(AmmoMechanicsMF.isDepleted(weapon));
             assertFalse(AmmoMechanicsMF.isFirearmLoaded(weapon));
             assertEquals(0, AmmoMechanicsMF.getGunAmmoCount(weapon));
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void vanillaInfinityAndDetachedBowsDoNotStartAModDraw(GameTestHelper helper) {
+        ItemStack vanilla = new ItemStack(Items.bow);
+        vanilla.addEnchantment(Enchantment.infinity, 1);
+        FakePlayer player = holding(helper, vanilla);
+        ArrowNockEvent event = new ArrowNockEvent(player, vanilla);
+        new ArrowHandlerMF().readyBow(event);
+        assertFalse(event.isCanceled());
+        assertFalse(player.isUsingItem());
+        ItemStack detached = new ItemStack(CustomToolListMF.standard_bow);
+        AmmoMechanicsMF.setAmmo(detached, new ItemStack(Items.arrow));
+        detached.getItem().onItemRightClick(detached, player.worldObj, player);
+        assertFalse(player.isUsingItem());
+        assertSame(vanilla, player.getHeldItem());
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void offhandWeaponsPayOnlyForAcceptedShots(GameTestHelper helper) {
+        if (Loader.isModLoaded("backhand")) {
+            for (ItemStack weapon : new ItemStack[] { new ItemStack(CustomToolListMF.standard_bow), crossbow() }) {
+                boolean magazine = weapon.getItem() instanceof ItemCrossbow;
+                ItemStack main = new ItemStack(CustomToolListMF.standard_bow);
+                AmmoMechanicsMF.setAmmo(main, new ItemStack(Items.arrow, 7));
+                FakePlayer player = holding(helper, main);
+                BackhandUtils.setPlayerOffhandItem(player, weapon);
+                AmmoMechanicsMF.setAmmo(weapon, magazine ? bolts("Iron", 2) : new ItemStack(Items.arrow, 2));
+                Runnable draw = () -> BackhandUtils.useOffhandItem(player, false, () -> {
+                    weapon.getItem().onItemRightClick(weapon, player.worldObj, player);
+                });
+                if (magazine) {
+                    draw.run();
+                    assertEquals("reload", ItemCrossbow.getUseAction(weapon));
+                    weapon.getItem().onEaten(weapon, player.worldObj, player);
+                    player.clearItemInUse();
+                    player.isSwingInProgress = false;
+                    assertEquals(1, AmmoMechanicsMF.getGunAmmoCount(weapon));
+                }
+                Watch watch = new Watch();
+                try (Overrides ignored = new Overrides().listen(watch)) {
+                    for (int attempt = 1; attempt <= 2; attempt++) {
+                        watch.cancel = attempt == 1;
+                        draw.run();
+                        assertSame(weapon, TacticalManager.itemInUse(player));
+                        weapon.getItem().onPlayerStoppedUsing(
+                                weapon,
+                                player.worldObj,
+                                player,
+                                weapon.getMaxItemUseDuration() - 30);
+                        player.clearItemInUse();
+                        assertEquals(attempt, watch.attempts);
+                        assertEquals(attempt - 1, weapon.getItemDamage());
+                        assertEquals(magazine ? 1 : 3 - attempt, AmmoMechanicsMF.getAmmo(weapon).stackSize);
+                        if (magazine) assertEquals(2 - attempt, AmmoMechanicsMF.getGunAmmoCount(weapon));
+                        assertSame(main, player.getHeldItem());
+                        assertEquals(7, AmmoMechanicsMF.getAmmo(main).stackSize);
+                        assertEquals(0, main.getItemDamage());
+                    }
+                    watch.arrow.setDead();
+                }
+            }
         }
         helper.succeed();
     }

@@ -16,43 +16,15 @@ import minefantasy.mf2.item.archery.ItemBowMF;
 
 public class ArrowHandlerMF {
 
-    /**
-     * When the arrow is pulled back it initiates
-     */
     @SubscribeEvent
     public void readyBow(ArrowNockEvent event) {
         EntityPlayer user = event.entityPlayer;
         ItemStack bow = event.result;
-        if (user == null || bow == null) {
-            return;
-        }
-
-        if (AmmoMechanicsMF.arrows == null || AmmoMechanicsMF.arrows.size() <= 0) {
-            if (ArrowShot.infinite(user, bow)) {
-                user.setItemInUse(bow, bow.getMaxItemUseDuration());// Starts pullback
-                event.setCanceled(true);
-            }
-            return;
-        }
-
-        /*
-         * Checks over registered arrows and finds one to load The Quiver can be used to determine this
-         */
-        ItemStack arrowToFire = AmmoMechanicsMF.reloadBow(bow);
-        if (arrowToFire != null) {
-            // Only start the pullback. Writing the nocked arrow into the bow's NBT here used to resync the held
-            // slot, and EntityPlayer.onUpdate compares itemInUse by reference, so the replacement stack cleared
-            // the draw and the client started it over.
-            user.setItemInUse(bow, bow.getMaxItemUseDuration());// Starts pullback
-            event.setCanceled(true);
-            return;
-        } else {
-            if (ArrowShot.infinite(user, bow)) {
-                user.setItemInUse(bow, bow.getMaxItemUseDuration());// Starts pullback
-                event.setCanceled(true);
-                return;
-            }
-        }
+        if (user == null || bow == null || !(bow.getItem() instanceof ItemBowMF) || !ArrowShot.held(user, bow)) return;
+        if (AmmoMechanicsMF.getAmmo(bow) == null && !ArrowShot.infinite(user, bow)) return;
+        // Writing to the bow here would replace the stack on sync and interrupt the draw.
+        user.setItemInUse(bow, bow.getMaxItemUseDuration());
+        event.setCanceled(true);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
