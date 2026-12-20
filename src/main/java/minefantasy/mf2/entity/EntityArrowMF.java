@@ -658,26 +658,16 @@ public class EntityArrowMF extends EntityArrow implements IProjectile, IDamageTy
      */
     @Override
     public void onCollideWithPlayer(EntityPlayer player) {
-        if (PlayerModeHelper.isSpectator(player)) {
-            return;
-        }
-        if (!this.worldObj.isRemote && this.inGround && this.arrowShake <= 0) {
-            boolean canPickUp = this.canBePickedUp == 1
-                    || this.canBePickedUp == 2 && player.capabilities.isCreativeMode;
-
-            if (this.canBePickedUp == 1 && !player.inventory.addItemStackToInventory(getPickedUpItem())) {
-                canPickUp = false;
-            }
-
-            if (canPickUp) {
-                this.playSound(
-                        "random.pop",
-                        0.2F,
-                        ((this.rand.nextFloat() - this.rand.nextFloat()) * 0.7F + 1.0F) * 2.0F);
-                player.onItemPickup(this, 1);
-                this.setDead();
-            }
-        }
+        if (isDead || worldObj.isRemote || !inGround || arrowShake > 0 || PlayerModeHelper.isSpectator(player)) return;
+        if (canBePickedUp == 1) {
+            ItemStack pickup = getPickedUpItem();
+            if (pickup == null || pickup.stackSize != 1 || !player.inventory.addItemStackToInventory(pickup)) return;
+        } else if (canBePickedUp != 2 || !player.capabilities.isCreativeMode) return;
+        // Claim the projectile before notifying listeners.
+        canBePickedUp = 0;
+        this.playSound("random.pop", 0.2F, ((this.rand.nextFloat() - this.rand.nextFloat()) * 0.7F + 1.0F) * 2.0F);
+        player.onItemPickup(this, 1);
+        this.setDead();
     }
 
     /**
@@ -835,7 +825,7 @@ public class EntityArrowMF extends EntityArrow implements IProjectile, IDamageTy
             breakArrow();
             return false;
         }
-        return canBePickedUp == 1;
+        return !isDead && canBePickedUp == 1;
     }
 
     private void breakArrow() {

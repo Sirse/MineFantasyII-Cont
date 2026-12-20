@@ -4,8 +4,6 @@ import java.util.List;
 
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.player.EntityPlayer;
@@ -24,15 +22,15 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.archery.IDisplayMFAmmo;
 import minefantasy.mf2.api.archery.IFirearm;
-import minefantasy.mf2.api.archery.ISpecialBow;
 import minefantasy.mf2.api.crafting.ISpecialSalvage;
 import minefantasy.mf2.api.crafting.engineer.ICrossbowPart;
 import minefantasy.mf2.api.helpers.PowerArmour;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.weapon.IDamageModifier;
 import minefantasy.mf2.api.weapon.IDamageType;
 import minefantasy.mf2.api.weapon.IRackItem;
 import minefantasy.mf2.block.tileentity.decor.TileEntityRack;
-import minefantasy.mf2.entity.EntityArrowMF;
+import minefantasy.mf2.item.archery.ArrowShot;
 import minefantasy.mf2.item.archery.ItemArrowMF;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CreativeTabMF;
@@ -126,40 +124,35 @@ public class ItemCrossbow extends Item
 
     @Override
     public ItemStack onEaten(ItemStack item, World world, EntityPlayer user) {
-        boolean infinity = EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, item) > 0;
-        user.swingItem();
+        if (world.isRemote || !ArrowShot.held(user, item) || !"reload".equalsIgnoreCase(getUseAction(item)))
+            return item;
+        stopUse(item);
         ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(item);
-        ItemStack storage = AmmoMechanicsMF.getAmmo(item);
-        String action = getUseAction(item);
-        boolean shouldConsume = true;
-
-        if (action.equalsIgnoreCase("reload")) {
-            if (storage == null && infinity) {
-                shouldConsume = false;
-                storage = CustomToolListMF.standard_bolt.construct("Magic");
-            }
-            if (storage != null)// RELOAD
-            {
-                boolean success = false;
-                if (loaded == null) {
-                    ItemStack ammo = storage.copy();
-                    ammo.stackSize = 1;
-                    if (shouldConsume) AmmoMechanicsMF.consumeAmmo(user, item);
-                    AmmoMechanicsMF.putAmmoOnFirearm(item, ammo);
-                    success = true;
-                } else if (loaded.isItemEqual(storage) && ItemStack.areItemStackTagsEqual(loaded, storage)
-                        && loaded.stackSize < getAmmoCapacity(item)) {
-                            if (shouldConsume) AmmoMechanicsMF.consumeAmmo(user, item);
-                            ++loaded.stackSize;
-                            AmmoMechanicsMF.putAmmoOnFirearm(item, loaded);
-                            success = true;
-                        }
-                if (success) {
-                    user.playSound("random.click", 1.0F, 1.0F);
-                }
-            }
+        ItemStack stock = AmmoMechanicsMF.getAmmo(item);
+        boolean virtual = user.capabilities.isCreativeMode || stock == null;
+        if (stock == null) {
+            if (!ArrowShot.infinite(user, item)) return item;
+            stock = CustomToolListMF.standard_bolt.construct("Magic");
         }
-        return super.onEaten(item, world, user);
+        if (!isBolt(stock)) return item;
+        int capacity = Math.min(stock.getMaxStackSize(), getAmmoCapacity(item));
+        if (capacity <= 0) return item;
+        if (loaded != null && (!SafeStacks.sameKind(loaded, stock) || loaded.stackSize <= 0
+                || loaded.stackSize >= capacity
+                || virtual != AmmoMechanicsMF.isVirtualLoad(item)))
+            return item;
+        ItemStack next = stock.copy();
+        next.stackSize = loaded == null ? 1 : loaded.stackSize + 1;
+        if (!virtual) AmmoMechanicsMF.consumeAmmo(user, item);
+        AmmoMechanicsMF.putAmmoOnFirearm(item, next, virtual);
+        user.swingItem();
+        user.playSound("random.click", 1F, 1F);
+        return item;
+    }
+
+    private static boolean isBolt(ItemStack stack) {
+        return stack != null && stack.getItem() instanceof ItemArrowMF
+                && "bolt".equalsIgnoreCase(((ItemArrowMF) stack.getItem()).getAmmoType(stack));
     }
 
     @Override
@@ -175,24 +168,21 @@ public class ItemCrossbow extends Item
 
     @Override
     public void onPlayerStoppedUsing(ItemStack item, World world, EntityPlayer user, int time) {
-        ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(item);
-        String action = getUseAction(item);
-
-        if (action.equalsIgnoreCase("fire") && this.onFireArrow(
-                user.worldObj,
-                AmmoMechanicsMF.getArrowOnBow(item),
-                item,
-                user,
-                this.getFullValue(item, "power"),
-                false)) {
-            if (loaded != null) {
-                --loaded.stackSize;
-                AmmoMechanicsMF.putAmmoOnFirearm(item, (loaded.stackSize > 0 ? loaded : null));
-            }
-            recoilUser(user, getFullValue(item, "recoil"));
-            AmmoMechanicsMF.damageContainer(item, user, 1);
-        }
+        boolean firing = "fire".equalsIgnoreCase(getUseAction(item));
         stopUse(item);
+        if (!firing) return;
+        ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(item);
+        if (!isBolt(loaded) || loaded.stackSize <= 0 || loaded.stackSize > getAmmoCapacity(item)) return;
+        if (world.isRemote) {
+            recoilUser(user, getFullValue(item, "recoil"));
+            return;
+        }
+        boolean virtual = AmmoMechanicsMF.isVirtualLoad(item);
+        if (ArrowShot.magazine(
+                user,
+                item,
+                bolt -> onFireArrow(world, bolt, item, user, getFullValue(item, "power"), virtual)))
+            world.playSoundAtEntity(user, "minefantasy2:weapon.crossbow_fire", 1F, 1F);
     }
 
     public void startUse(EntityPlayer user, ItemStack item, String action) {
@@ -435,42 +425,7 @@ public class ItemCrossbow extends Item
 
     public boolean onFireArrow(World world, ItemStack arrow, ItemStack bow, EntityPlayer user, float charge,
             boolean infinite) {
-        if (arrow == null || !(arrow.getItem() instanceof ItemArrowMF)) {
-            return false;
-        }
-        ItemArrowMF ammo = (ItemArrowMF) arrow.getItem();
-        if (!(ammo.getAmmoType(arrow).equalsIgnoreCase("bolt"))) {
-            return false;
-        }
-        EntityArrowMF entArrow = ammo
-                .getFiredArrow(new EntityArrowMF(world, user, getFullValue(bow, "spread"), charge * 2.0F), arrow);
-
-        int var9 = EnchantmentHelper.getEnchantmentLevel(Enchantment.power.effectId, bow);
-        entArrow.setPower(1 + (0.25F * var9));
-
-        int var10 = EnchantmentHelper.getEnchantmentLevel(Enchantment.punch.effectId, bow);
-
-        if (var10 > 0) {
-            entArrow.setKnockbackStrength(var10);
-        }
-
-        if (EnchantmentHelper.getEnchantmentLevel(Enchantment.flame.effectId, bow) > 0) {
-            entArrow.setFire(100);
-        }
-
-        if (infinite) {
-            entArrow.canBePickedUp = 2;
-        }
-
-        if (bow != null && bow.getItem() instanceof ISpecialBow) {
-            entArrow = (EntityArrowMF) ((ISpecialBow) bow.getItem()).modifyArrow(bow, entArrow);
-        }
-        if (!world.isRemote) {
-            world.spawnEntityInWorld(entArrow);
-        }
-        world.playSoundAtEntity(user, "minefantasy2:weapon.crossbow_fire", 1.0F, 1.0F);
-
-        return true;
+        return isBolt(arrow) && ArrowShot.spawn(world, user, bow, arrow, getFullValue(bow, "spread"), charge, infinite);
     }
 
     @Override

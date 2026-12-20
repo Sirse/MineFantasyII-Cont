@@ -1,9 +1,6 @@
 package minefantasy.mf2.mechanics;
 
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.world.World;
 import net.minecraftforge.event.entity.player.ArrowLooseEvent;
@@ -14,8 +11,8 @@ import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.config.ConfigStamina;
+import minefantasy.mf2.item.archery.ArrowShot;
 import minefantasy.mf2.item.archery.ItemBowMF;
-import minefantasy.mf2.util.MFLogUtil;
 
 public class ArrowHandlerMF {
 
@@ -31,7 +28,7 @@ public class ArrowHandlerMF {
         }
 
         if (AmmoMechanicsMF.arrows == null || AmmoMechanicsMF.arrows.size() <= 0) {
-            if (getIsInfinite(event.entityPlayer, event.result)) {
+            if (ArrowShot.infinite(user, bow)) {
                 user.setItemInUse(bow, bow.getMaxItemUseDuration());// Starts pullback
                 event.setCanceled(true);
             }
@@ -50,7 +47,7 @@ public class ArrowHandlerMF {
             event.setCanceled(true);
             return;
         } else {
-            if (getIsInfinite(event.entityPlayer, event.result)) {
+            if (ArrowShot.infinite(user, bow)) {
                 user.setItemInUse(bow, bow.getMaxItemUseDuration());// Starts pullback
                 event.setCanceled(true);
                 return;
@@ -84,69 +81,17 @@ public class ArrowHandlerMF {
         if (user == null || bow == null) {
             return;
         }
-        World world = event.entity.worldObj;
-        boolean creative = user.capabilities.isCreativeMode;
-
-        float charge = power / 20.0F;
-        charge = (charge * charge + charge * 2.0F) / 3.0F;
-
-        if (charge < 0.1D) {
-            // Cancel anyway, otherwise ItemBowMF falls through to its legacy vanilla-arrow path,
-            // which uses a different charge divisor and can fire without consuming MF ammo.
-            event.setCanceled(true);
-            return;
-        }
-
-        if (charge > 1.0F) {
-            charge = 1.0F;
-        }
-
-        // Determine arrow to fire: must be loaded on the bow unless infinite
-        ItemStack loaded = AmmoMechanicsMF.getAmmo(bow);
-        boolean infinite = getIsInfinite(user, bow);
-        if (loaded == null && !infinite) {
-            // No loaded arrow and not infinite: do not allow firing (prevents ammo bypass)
-            event.setCanceled(true);
-            return;
-        }
+        // Always claim MineFantasy bows, including short draws and refused spawns, ahead of the quiver.
         event.setCanceled(true);
-        if (world.isRemote) {
-            return;
-        }
-        // Use loaded arrow if present; otherwise fall back to a default when infinite
-        ItemStack arrow = (loaded != null) ? loaded : new ItemStack(Items.arrow);
-        boolean fired = false;
-        if (AmmoMechanicsMF.handlers != null && AmmoMechanicsMF.handlers.size() > 0) {
-            for (int a = 0; a < AmmoMechanicsMF.handlers.size(); a++) {
-                // If the Arrow handler succeeds at firing an arrow
-                if (AmmoMechanicsMF.handlers.get(a).onFireArrow(world, arrow, bow, user, charge, infinite)) {
-                    fired = true;
-                    if (!user.capabilities.isCreativeMode) {
-                        bow.damageItem(1, user);
-                    }
-                    world.playSoundAtEntity(
-                            user,
-                            "minefantasy2:weapon.bowFire",
-                            0.5F,
-                            1.0F / (world.rand.nextFloat() * 0.4F + 1.2F) + charge * 0.5F);
-                    // Only consume ammo when not infinite; handlers may also account for this
-                    if (!infinite) {
-                        AmmoMechanicsMF.consumeAmmo(user, bow);
-                    }
-                    break;
-                }
-            }
-        }
-        if (!fired) {
-            MFLogUtil.warnOnce("arrow_fire", "No arrow handler accepted the loaded item: " + arrow.getDisplayName());
-        }
-    }
-
-    private boolean getIsInfinite(EntityPlayer user, ItemStack bow) {
-        if (user == null || bow == null) {
-            return false;
-        }
-        return user.capabilities.isCreativeMode
-                || EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, bow) > 0;
+        if (user.worldObj.isRemote || power <= 0) return;
+        float charge = power / 20F;
+        charge = Math.min(1F, (charge * charge + charge * 2F) / 3F);
+        if (charge < .1F || !ArrowShot.bow(user, bow, charge)) return;
+        World world = user.worldObj;
+        world.playSoundAtEntity(
+                user,
+                "minefantasy2:weapon.bowFire",
+                .5F,
+                1F / (world.rand.nextFloat() * .4F + 1.2F) + charge * .5F);
     }
 }

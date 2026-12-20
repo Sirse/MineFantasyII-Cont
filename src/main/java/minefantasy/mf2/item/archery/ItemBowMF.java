@@ -7,12 +7,8 @@ import java.util.List;
 
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.creativetab.CreativeTabs;
-import net.minecraft.enchantment.Enchantment;
-import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.entity.projectile.EntityArrow;
-import net.minecraft.init.Items;
 import net.minecraft.item.*;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.IIcon;
@@ -95,63 +91,7 @@ public class ItemBowMF extends ItemBow implements ISpecialBow, IDisplayMFAmmo, I
         ArrowLooseEvent event = new ArrowLooseEvent(player, item, power);
         MinecraftForge.EVENT_BUS.post(event);
 
-        if (event.isCanceled()) {
-            return;
-        }
-        boolean var5 = player.capabilities.isCreativeMode
-                || EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, item) > 0;
-        power = event.charge;
-
-        if (var5 || player.inventory.hasItem(Items.arrow)) {
-            float firepower = power / model.chargeTime;
-
-            if (firepower < 0.1D) {
-                return;
-            }
-            if (firepower > 1.0F) {
-                firepower = 1.0F;
-            }
-
-            EntityArrow var8 = new EntityArrow(world, player, firepower * 2.0F);
-
-            if (firepower == 1.0F) {
-                var8.setIsCritical(true);
-            }
-
-            int var9 = EnchantmentHelper.getEnchantmentLevel(Enchantment.power.effectId, item);
-
-            if (var9 > 0) {
-                var8.setDamage(var8.getDamage() + var9 * 0.5D + 0.5D);
-            }
-
-            int var10 = EnchantmentHelper.getEnchantmentLevel(Enchantment.punch.effectId, item);
-
-            if (var10 > 0) {
-                var8.setKnockbackStrength(var10);
-            }
-
-            if (EnchantmentHelper.getEnchantmentLevel(Enchantment.flame.effectId, item) > 0) {
-                var8.setFire(100);
-            }
-
-            AmmoMechanicsMF.damageContainer(item, player, 1);
-            world.playSoundAtEntity(
-                    player,
-                    "minefantasy2:weapon.bowFire",
-                    1.0F,
-                    1.0F / (itemRand.nextFloat() * 0.4F + 1.2F) + firepower * 0.5F);
-
-            if (var5) {
-                var8.canBePickedUp = 2;
-            } else {
-                player.inventory.consumeInventoryItem(Items.arrow);
-            }
-            var8 = (EntityArrow) modifyArrow(item, var8);
-
-            if (!world.isRemote) {
-                world.spawnEntityInWorld(var8);
-            }
-        }
+        // ArrowHandlerMF owns the shot. Never fall through to a second, vanilla inventory payment.
     }
 
     public ItemStack onFoodEaten(ItemStack item, World world, EntityPlayer player) {

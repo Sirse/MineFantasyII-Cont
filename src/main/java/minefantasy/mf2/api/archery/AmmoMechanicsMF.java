@@ -13,14 +13,19 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.world.World;
 import net.minecraftforge.oredict.OreDictionary;
 
-import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.SafeStacks;
+import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.block.decor.BlockAmmoBox;
+import minefantasy.mf2.block.tileentity.StationReturns;
+import minefantasy.mf2.block.tileentity.decor.TileEntityAmmoBox;
+import minefantasy.mf2.item.list.CustomToolListMF;
 
 public class AmmoMechanicsMF {
 
     public static final String arrowOnBowNBT = "loadedArrow";
     public static final String savedAmmoNBT = "MF_PresetArrow";
+    private static final String VIRTUAL = "MF_virtual";
     private static final String ammoNBT = "MFammo";
     /**
      * List of fireable arrows
@@ -53,13 +58,29 @@ public class AmmoMechanicsMF {
     }
 
     public static void putAmmoOnFirearm(ItemStack weapon, ItemStack ammo) {
+        putAmmoOnFirearm(weapon, ammo, false);
+    }
+
+    /** Origin belongs to the magazine, never to the projectile or the item returned to the player. */
+    public static void putAmmoOnFirearm(ItemStack weapon, ItemStack ammo, boolean virtual) {
         NBTTagCompound save = new NBTTagCompound();
         if (ammo == null) {
             getNBT(weapon).removeTag(arrowOnBowNBT);
             return;
         }
         ammo.writeToNBT(save);
+        save.setBoolean(VIRTUAL, virtual);
         getNBT(weapon).setTag(arrowOnBowNBT, save);
+    }
+
+    public static boolean isVirtualLoad(ItemStack weapon) {
+        if (!weapon.hasTagCompound()) return false;
+        NBTTagCompound load = weapon.getTagCompound().getCompoundTag(arrowOnBowNBT);
+        if (load.hasKey(VIRTUAL)) return load.getBoolean(VIRTUAL);
+        // Old Infinity magazines stored the generated Magic bolt without an origin flag.
+        ItemStack old = getArrowOnBow(weapon);
+        return old != null && old.getItem() == CustomToolListMF.standard_bolt
+                && SafeStacks.sameKind(old, CustomToolListMF.standard_bolt.construct("Magic"));
     }
 
     /**
@@ -78,19 +99,9 @@ public class AmmoMechanicsMF {
      * Gets a loaded arrow from a bow
      */
     public static ItemStack reloadBow(ItemStack bow) {
-        if (!bow.hasTagCompound()) {
-            return null;
-        }
-        if (bow.getTagCompound().hasKey(savedAmmoNBT)) {
-            ItemStack ammo = ItemStack.loadItemStackFromNBT(bow.getTagCompound().getCompoundTag(savedAmmoNBT));
-
-            if (ammo != null) {
-                ItemStack arrow = ammo.copy();
-                arrow.stackSize = 1;
-                return arrow;
-            }
-        }
-        return null;
+        ItemStack arrow = getAmmo(bow);
+        if (arrow != null) arrow.stackSize = 1;
+        return arrow;
     }
 
     /**
@@ -183,38 +194,29 @@ public class AmmoMechanicsMF {
     }
 
     public static void dropAmmoCrate(World world, ItemStack crate, double x, double y, double z) {
+        if (world.isRemote || crate == null) return;
         ItemStack drop = BlockAmmoBox.getHeld(crate, true);
         int stock = BlockAmmoBox.getStock(crate, true);
-        if (drop != null) {
-            while (stock > 0) {
-                int stackSize = Math.min(stock, drop.getMaxStackSize());
-                stock -= stackSize;
-                ItemStack newdrop = drop.copy();
-                newdrop.stackSize = stackSize;
-                Drops.spawn(world, x, y, z, newdrop, 10);
-            }
-        }
+        if (drop == null || stock <= 0 || drop.getMaxStackSize() <= 0) return;
+        CustomMaterial material = CustomMaterial.getMaterialFor(crate, CustomToolHelper.slot_main);
+        if (material == null) material = CustomMaterial.getMaterial("RefinedWood");
+        int capacity = TileEntityAmmoBox.getCapacity(material == null ? 0 : material.tier);
+        drop.stackSize = (int) Math.min(stock, (long) capacity * drop.getMaxStackSize());
+        StationReturns.drop(world, x, y, z, drop, 10);
     }
 
-    /**
-     * Drops the loaded and storred ammo for an item, from coords
-     */
+    /** Detach both stacks before the first spawn can call back into the weapon. */
     public static void dropAmmo(World world, ItemStack firearm, double x, double y, double z) {
-        ItemStack ammo = AmmoMechanicsMF.getAmmo(firearm);
-        ItemStack loaded = AmmoMechanicsMF.getArrowOnBow(firearm);
-        if (ammo != null) {
-            Drops.spawn(world, x, y, z, ammo, 10);
-            AmmoMechanicsMF.setAmmo(firearm, null);
-        }
-        if (loaded != null) {
-            Drops.spawn(world, x, y, z, loaded, 10);
-            AmmoMechanicsMF.putAmmoOnFirearm(firearm, null);
-        }
+        if (world.isRemote || firearm == null || !firearm.hasTagCompound()) return;
+        ItemStack ammo = getAmmo(firearm);
+        ItemStack loaded = isVirtualLoad(firearm) ? null : SafeStacks.withinAStack(getArrowOnBow(firearm));
+        setAmmo(firearm, null);
+        putAmmoOnFirearm(firearm, null);
+        firearm.getTagCompound().removeTag(ammoNBT);
+        StationReturns.drop(world, x, y, z, ammo, 10);
+        StationReturns.drop(world, x, y, z, loaded, 10);
     }
 
-    /**
-     * Drops the loaded and storred ammo for an item from a user
-     */
     public static void dropContents(World world, ItemStack firearm, EntityLivingBase user) {
         dropAmmo(world, firearm, user.posX, user.posY + user.getEyeHeight(), user.posZ);
         dropAmmoCrate(world, firearm, user.posX, user.posY + user.getEyeHeight(), user.posZ);
@@ -229,17 +231,17 @@ public class AmmoMechanicsMF {
      * offhand (Backhand), it is not the held item, which must not be lost instead.
      */
     public static void damageContainer(ItemStack item, EntityPlayer user, int dam) {
+        if (user.worldObj.isRemote || item.stackSize <= 0 || dam <= 0) return;
         item.damageItem(dam, user);
         if (!user.capabilities.isCreativeMode && item.stackSize == 0) {
-            if (!user.worldObj.isRemote) {
-                dropContents(user.worldObj, item, user);
-            }
             ItemStack[] slots = user.inventory.mainInventory;
             for (int i = 0; i < slots.length; i++) {
                 if (slots[i] == item) {
                     slots[i] = null;
                 }
             }
+            user.inventory.markDirty();
+            dropContents(user.worldObj, item, user);
         }
     }
 }
