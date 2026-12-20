@@ -6,6 +6,7 @@ import static minefantasy.mf2.gametest.TestItems.*;
 
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
@@ -19,6 +20,7 @@ import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.recipe.RecipeMetadata;
 import minefantasy.mf2.gametest.Modders;
+import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.list.CustomToolListMF;
 
 /** Using a station wears the held tool, and only a tool: what has no durability is never destroyed (issue 78). */
@@ -76,9 +78,65 @@ public class ToolWearTest {
             FakePlayer player = Modders.fresh(helper, Modders.SMITH);
             ItemStack spoon = new ItemStack(CustomToolListMF.standard_spoon);
             player.setCurrentItemOrArmor(0, spoon);
+            bench.setInventorySlotContents(16, new ItemStack(Items.stick));
             bench.interact(player);
+            assertEquals("blocked output wore the spoon", 0, spoon.getItemDamage());
+            assertEquals(0F, bench.progress, 0F);
+            bench.setInventorySlotContents(16, null);
+            bench.interact(player);
+            assertTrue(bench.progress > 0);
             assertSame("the spoon was replaced", spoon, player.getHeldItem());
             assertEquals("the spoon did not wear", 1, spoon.getItemDamage());
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void kitchenRechecksInputsBeforeWearingTheSpoon(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityKitchenBench bench = spoonBench();
+            FakePlayer player = Modders.fresh(helper, Modders.SMITH);
+            ItemStack spoon = new ItemStack(CustomToolListMF.standard_spoon);
+            player.setCurrentItemOrArmor(0, spoon);
+            bench.interact(player);
+            assertTrue(bench.progress > 0);
+            bench.setInventorySlotContents(0, null);
+            bench.interact(player);
+            assertEquals(1, spoon.getItemDamage());
+            assertEquals(0F, bench.progress, 0F);
+            assertEquals(0F, bench.progressMax, 0F);
+            assertFalse(bench.hasProject());
+            assertNull(bench.getStackInSlot(16));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void kitchenRestoresWorkAndRefreshesBatchedSlotEdits(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityKitchenBench bench = spoonBench();
+            FakePlayer player = Modders.fresh(helper, Modders.SMITH);
+            player.setCurrentItemOrArmor(0, new ItemStack(CustomToolListMF.standard_spoon));
+            bench.interact(player);
+            float worked = bench.progress;
+            assertTrue(worked > 0);
+            NBTTagCompound saved = new NBTTagCompound();
+            bench.writeToNBT(saved);
+            bench.readFromNBT(saved);
+            bench.updateEntity();
+            assertTrue(bench.hasProject());
+            assertEquals(worked, bench.progress, 0F);
+            bench.setInventorySlotContents(0, new ItemStack(seed));
+            bench.setInventorySlotContents(0, null);
+            bench.updateEntity();
+            assertFalse(bench.hasProject());
+            assertEquals(0F, bench.progress, 0F);
         } finally {
             Stations.end();
         }
@@ -111,7 +169,19 @@ public class ToolWearTest {
             assertEquals("a spoon struck where a saw is asked for wore", 0, spoon.getItemDamage());
             ItemStack saw = new ItemStack(CustomToolListMF.standard_saw);
             player.setCurrentItemOrArmor(0, saw);
+            bench.setInventorySlotContents(16, new ItemStack(Items.stick));
             bench.tryCraft(player);
+            assertEquals("blocked output wore the saw", 0, saw.getItemDamage());
+            assertEquals(0F, bench.progress, 0F);
+            bench.setInventorySlotContents(16, null);
+            net.minecraft.world.World world = helper.getWorld();
+            try (Overrides ignored = new Overrides().set(() -> world.isRemote, value -> world.isRemote = value, true)) {
+                bench.tryCraft(player);
+                assertEquals("client wore the saw", 0, saw.getItemDamage());
+                assertEquals(0F, bench.progress, 0F);
+            }
+            bench.tryCraft(player);
+            assertTrue(bench.progress > 0);
             assertEquals("the saw did not wear", 1, saw.getItemDamage());
         } finally {
             Stations.end();
