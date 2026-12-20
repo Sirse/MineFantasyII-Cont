@@ -136,14 +136,32 @@ repositories {
     metadataSources { artifact() }
     content { includeModule("etfuturum", "etfuturum") }
   }
+  ivy {
+    name = "Thaumcraft 4 (CurseForge file 2227552)"
+    url = uri("https://mediafilez.forgecdn.net/files/2227/552/")
+    patternLayout { artifact("[artifact]-[revision].[ext]") }
+    metadataSources { artifact() }
+    content { includeModule("thaumcraft", "Thaumcraft") }
+  }
   mavenCentral()
   maven {
     name = "GTNH Maven"
     url = uri("https://nexus.gtnewhorizons.com/repository/public/")
   }
-  maven {
-    name = "OvermindDL1 Maven"
-    url = uri("https://gregtech.overminddl1.com/")
+  // Forge publishes these legacy Scala modules as JARs without POMs.
+  exclusiveContent {
+    forRepository {
+      maven {
+        name = "Forge Scala libraries"
+        url = uri("https://maven.minecraftforge.net/")
+        metadataSources { artifact() }
+      }
+    }
+    filter {
+      includeModule("org.scala-lang", "scala-parser-combinators_2.11")
+      includeModule("org.scala-lang", "scala-swing_2.11")
+      includeModule("org.scala-lang", "scala-xml_2.11")
+    }
   }
   maven {
     name = "JitPack"
@@ -206,17 +224,10 @@ dependencies {
     isTransitive = false
   }
 
-  // Soft dependency, compile only: the API classes must not end up in the published jar, and every call is
-  // guarded by Loader.isModLoaded("Thaumcraft"). Not transitive: the dev jar lists the whole Thaumcraft
-  // runtime, none of which this build needs to compile against.
-  compileOnly("thaumcraft:Thaumcraft:${libs.versions.thaumcraft.get()}:dev") {
-    isTransitive = false
-  }
-  // Development and testing only, never published: without the full mod in runClient and runServer the guarded
-  // branches of TCCompat cannot be exercised at all. Baubles is Thaumcraft's own required dependency.
-  runtimeOnlyNonPublishable("thaumcraft:Thaumcraft:${libs.versions.thaumcraft.get()}:dev") {
-    isTransitive = false
-  }
+  // Remap the original release for compilation and development runs. Keep both mods out of published metadata.
+  val thaumcraft = "thaumcraft:Thaumcraft:${libs.versions.thaumcraft.get()}"
+  compileOnly(modUtils.deobfuscate(thaumcraft))
+  runtimeOnlyNonPublishable(modUtils.deobfuscate(thaumcraft))
   runtimeOnlyNonPublishable("com.azanor.baubles:Baubles:${libs.versions.baubles.get()}:deobf") {
     isTransitive = false
   }
