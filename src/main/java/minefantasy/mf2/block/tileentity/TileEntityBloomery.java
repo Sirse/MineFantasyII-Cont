@@ -12,6 +12,7 @@ import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.MineFantasyFuels;
 import minefantasy.mf2.api.crafting.refine.BloomRecipe;
 import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
@@ -146,31 +147,23 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
 
     @Override
     public void updateEntity() {
-        if (isActive && progressMax > 0) {
-            if (!worldObj.canBlockSeeTheSky(xCoord, yCoord + 1, zCoord)) {
-                if (!worldObj.isRemote) {
-                    extinguish();
-                    markDirty();
-                }
-                return;
-            }
-            if (!worldObj.isRemote) {
-                if (!projectStillValid()) {
-                    return;
-                }
+        if (worldObj.isRemote) return;
+        if (isActive) {
+            CraftPlan plan = currentBatch();
+            if (plan == null) {
+                extinguish();
+            } else {
                 ++progress;
                 saveLater();
-                if (progress >= progressMax) {
-                    smeltItem();
-                }
-                if (rand.nextInt(4) == 0) {
-                    SmokeMechanics.spawnSmoke(worldObj, xCoord, yCoord, zCoord, 1);
-                }
+                if (progress >= progressMax) finish(plan);
+                if (rand.nextInt(4) == 0) SmokeMechanics.spawnSmoke(worldObj, xCoord, yCoord, zCoord, 1);
             }
         }
-        if (!worldObj.isRemote) {
-            sendState(false);
-        }
+        syncData();
+    }
+
+    private boolean hasOpenSky() {
+        return worldObj.canBlockSeeTheSky(xCoord, yCoord + 1, zCoord);
     }
 
     public void syncData() {
@@ -182,7 +175,7 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
     }
 
     public boolean light(EntityPlayer user) {
-        if (isActive || !worldObj.canBlockSeeTheSky(xCoord, yCoord + 1, zCoord)) {
+        if (isActive || PlayerModeHelper.isSpectator(user) || !hasOpenSky()) {
             return false;
         }
         CheckResult result = check(worldObj.isRemote ? null : user);
@@ -204,12 +197,10 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
      * The running smelt stays valid while its plan is unchanged: same inputs, same recipe, same bloom. Anything else (a
      * player took items out, a script replaced the recipe) puts the fire out; the items stay where they are.
      */
-    private boolean projectStillValid() {
-        if (project.holds(check(null))) {
-            return true;
-        }
-        extinguish();
-        return false;
+    private CraftPlan currentBatch() {
+        if (!hasOpenSky() || progressMax <= 0 || progressMax != batchTime()) return null;
+        CheckResult result = check(null);
+        return project.holds(result) ? result.getPlan() : null;
     }
 
     private void extinguish() {
@@ -224,46 +215,41 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
      */
     public void smeltItem() {
         if (worldObj == null || worldObj.isRemote || !isActive) return;
-        CheckResult result = check(null);
-        boolean valid = project.holds(result);
-        // Close the cycle before returning containers, since spawning a drop can trigger callbacks.
+        finish(currentBatch());
+        syncData();
+    }
+
+    private void finish(CraftPlan plan) {
+        // Close before returning containers, since spawning a drop can trigger callbacks.
         extinguish();
-        if (valid) applyWithReturns(result.getPlan());
+        if (plan != null) applyWithReturns(plan);
     }
 
     public boolean tryHammer(EntityPlayer user) {
-        if (worldObj.getBlock(xCoord, yCoord + 1, zCoord).getMaterial().isSolid()) {
+        if (user == null || PlayerModeHelper.isSpectator(user)
+                || isActive
+                || !hasBloom()
+                || worldObj.getBlock(xCoord, yCoord + 1, zCoord).getMaterial().isSolid())
             return false;
-        }
         ItemStack held = user.getHeldItem();
-        if (!hasBloom() || isActive) {
-            return false;
-        }
-        String toolType = ToolHelper.getCrafterTool(held);
-        float pwr = ToolHelper.getCrafterEfficiency(held);
-        if (toolType.equalsIgnoreCase("hammer") || toolType.equalsIgnoreCase("hvyHammer")) {
-            if (user.worldObj.isRemote) return true;
+        if (!ToolHelper.isHammer(ToolHelper.getCrafterTool(held))) return false;
+        if (worldObj.isRemote) return true;
 
-            ToolHelper.wearCrafterTool(user);
-
-            if (rand.nextFloat() * 10F < pwr) {
-                ItemStack drop = decrStackSize(2, 1);
-                if (RPGElements.isSystemActive && RPGElements.getLevel(user, SkillList.artisanry) <= 20)// Only gain xp
-                // up to level
-                // 20
-                {
-                    SkillList.artisanry.addXP(user, 1);
-                }
-                drop = ItemHeated.createHotItem(drop, 1200);
-                if (!Drops.tryStill(worldObj, xCoord + 0.5D, yCoord + 1.25D, zCoord + 0.5D, drop.copy(), 10))
-                    StationReturns.defer(this, drop);
-                syncData();
+        float power = ToolHelper.getCrafterEfficiency(held);
+        ToolHelper.wearCrafterTool(user);
+        if (rand.nextFloat() * 10F < power) {
+            ItemStack drop = decrStackSize(SLOT_BLOOM, 1);
+            if (drop == null) return true;
+            if (RPGElements.isSystemActive && RPGElements.getLevel(user, SkillList.artisanry) <= 20) {
+                SkillList.artisanry.addXP(user, 1);
             }
-            Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, 1.0F);
-
-            return true;
+            drop = ItemHeated.createHotItem(drop, 1200);
+            if (!Drops.tryStill(worldObj, xCoord + 0.5D, yCoord + 1.25D, zCoord + 0.5D, drop.copy(), 10))
+                StationReturns.defer(this, drop);
+            syncData();
         }
-        return false;
+        Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, 1.0F);
+        return true;
     }
 
     public boolean hasBloom() {
@@ -271,7 +257,7 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
         if (worldObj != null && worldObj.isRemote) {
             return hasBloom;
         }
-        return inv[2] != null;
+        return inv[SLOT_BLOOM] != null;
     }
 
     @Override
@@ -282,7 +268,7 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
     @Override
     public boolean isItemValidForSlot(int slot, ItemStack item) {
         if (item != null && TileEntityBlastFC.isCarbon(item)) {
-            return slot == 1;
+            return slot == SLOT_CARBON;
         }
         if (!isReturned(SLOT_INPUT, inv[SLOT_INPUT]) && isInput(item)) {
             return slot == SLOT_INPUT;
@@ -352,6 +338,6 @@ public class TileEntityBloomery extends TileEntityContainerStation implements Di
 
     @Override
     public Role role(int slot) {
-        return slot == 2 ? Role.OUTPUT : Role.INPUT;
+        return slot == SLOT_BLOOM ? Role.OUTPUT : Role.INPUT;
     }
 }

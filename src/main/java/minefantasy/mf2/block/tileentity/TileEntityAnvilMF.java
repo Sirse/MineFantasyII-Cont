@@ -177,7 +177,7 @@ public class TileEntityAnvilMF extends TileEntityStation
         if (user == null || PlayerModeHelper.isSpectator(user)) return false;
 
         String toolType = ToolHelper.getCrafterTool(user.getHeldItem());
-        boolean hammer = "hammer".equalsIgnoreCase(toolType) || "hvyHammer".equalsIgnoreCase(toolType);
+        boolean hammer = ToolHelper.isHammer(toolType);
         if (worldObj.isRemote) return hammer;
         CraftPlan previous = project;
         refreshProject();

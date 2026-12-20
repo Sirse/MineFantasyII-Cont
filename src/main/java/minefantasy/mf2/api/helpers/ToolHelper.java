@@ -23,6 +23,10 @@ public class ToolHelper {
     /** The tool type of a held item that is no crafting tool. */
     public static final String NOTHING = "nothing";
 
+    public static boolean isHammer(String type) {
+        return "hammer".equalsIgnoreCase(type) || "hvyHammer".equalsIgnoreCase(type);
+    }
+
     public static boolean isHands(String type) {
         return HANDS.equalsIgnoreCase(type);
     }

@@ -286,6 +286,58 @@ public class StationBoundaryTest {
     }
 
     @GameTest
+    public static void bloomeryCancelsAndSyncsWhenTheBatchChanges(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityBloomery furnace = litBloomery();
+            furnace.updateEntity();
+            assertTrue(furnace.sent.getBoolean("isActive"));
+            furnace.setInventorySlotContents(0, new ItemStack(ore, 3));
+            net.minecraft.world.chunk.Chunk chunk = world().getChunkFromBlockCoords(furnace.xCoord, furnace.zCoord);
+            chunk.isModified = false;
+            furnace.updateEntity();
+            assertFalse(furnace.isActive);
+            assertFalse(furnace.sent.getBoolean("isActive"));
+            assertTrue(chunk.isModified);
+            assertNull(furnace.getStackInSlot(2));
+            assertEquals(3, size(furnace.getStackInSlot(0)));
+            assertEquals(1, size(furnace.getStackInSlot(1)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void coveredBloomeryCannotFinishThroughDirectSmelting(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityBloomery furnace = litBloomery();
+            int x = furnace.xCoord, y = furnace.yCoord + 2, z = furnace.zCoord;
+            assertTrue(world().isAirBlock(x, y, z));
+            world().setBlock(x, y, z, Blocks.stone);
+            try {
+                furnace.smeltItem();
+                assertFalse(furnace.isActive);
+                assertFalse(furnace.light(null));
+                assertNull(furnace.getStackInSlot(2));
+                assertEquals(4, size(furnace.getStackInSlot(0)));
+                assertEquals(1, size(furnace.getStackInSlot(1)));
+            } finally {
+                world().setBlockToAir(x, y, z);
+            }
+            assertTrue(furnace.light(null));
+            furnace.progress = furnace.progressMax - 1;
+            furnace.updateEntity();
+            furnace.smeltItem();
+            assertEquals(4, size(furnace.getStackInSlot(2)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void bloomerySmeltsTheWholeStackWithExactCarbon(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
         try {
