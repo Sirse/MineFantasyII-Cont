@@ -104,6 +104,38 @@ public class HopperTest {
     }
 
     @GameTest
+    public static void quernReturnsOnlyUsedJars(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.QUERN,
+                            id("quern", "jar"),
+                            ProcessRecipe.of(
+                                    Input.of(jar).usage(minefantasy.mf2.api.recipe.Usage.CONTAINER),
+                                    new ItemStack(bar),
+                                    RecipeMetadata.builder().put(MFRecipeKeys.CONSUME_POT, false).build()),
+                            0));
+            TileEntityQuern quern = station(helper, BlockListMF.quern, TileEntityQuern.class);
+            assertNull(push(quern, new ItemStack(jar, 2)));
+            assertNull(pull(helper));
+            assertTrue(quern.onRevolutionComplete());
+            assertEquals(1, dropped(emptyJar));
+            assertSame(jar, quern.getStackInSlot(0).getItem());
+            assertFalse(quern.canExtractItem(0, quern.getStackInSlot(0), 0));
+            assertTrue(quern.onRevolutionComplete());
+            assertEquals(2, quern.getStackInSlot(2).stackSize);
+            assertSame(emptyJar, pull(helper).getItem());
+            assertNull(quern.getStackInSlot(0));
+            assertNull(push(quern, new ItemStack(jar)));
+            assertEquals(1, dropped(emptyJar));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void quern(GameTestHelper helper) {
         TileEntityQuern quern = station(helper, BlockListMF.quern, TileEntityQuern.class);
         quern.setInventorySlotContents(0, null);

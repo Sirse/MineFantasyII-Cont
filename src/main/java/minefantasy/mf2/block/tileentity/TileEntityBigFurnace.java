@@ -25,7 +25,6 @@ import minefantasy.mf2.api.crafting.Requirements;
 import minefantasy.mf2.api.heating.AmbientTemperature;
 import minefantasy.mf2.api.heating.ForgeItemHandler;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
-import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.recipe.CheckResult;
@@ -42,7 +41,7 @@ import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.refining.BlockBigFurnace;
 import minefantasy.mf2.item.food.FoodListMF;
 
-public class TileEntityBigFurnace extends TileEntityStation
+public class TileEntityBigFurnace extends TileEntityContainerStation
         implements IBellowsUseable, ISidedInventory, Diagnosis.Source {
 
     /** Smelting without a furnace recipe, by vanilla's furnace list. */
@@ -66,7 +65,10 @@ public class TileEntityBigFurnace extends TileEntityStation
     public float maxHeat;
     public int justShared;
     // FURNACE
+    /** The window shows the furthest smelt. Each input earns its own work. */
     public int progress;
+    private final int[] work = new int[4];
+    private final CraftState[] smelts = { new CraftState(), new CraftState(), new CraftState(), new CraftState() };
     /**
      * CLIENT VAR This is used to determine if the block is able to emit smoke
      */
@@ -78,7 +80,7 @@ public class TileEntityBigFurnace extends TileEntityStation
     private boolean wasBurning;
 
     public TileEntityBigFurnace() {
-        super();
+        super(4);
         inv = new ItemStack[8];
         fuel = maxFuel = progress = 0;
     }
@@ -206,49 +208,51 @@ public class TileEntityBigFurnace extends TileEntityStation
         else heatState.cool(4F);
         heat = heatState.temperature();
         int warmth = (int) heatState.work();
-        if (warmth <= 0) {
-            progress = 0;
-            return;
-        }
-        boolean canSmelt = false;
-        boolean smelted = false;
-
-        if (getSpecialResult() != null) {
-            if (!canFitSpecialResult()) {
-                canSmelt = false;
-            } else {
-                canSmelt = true;
-
-                if (progress >= getMaxTime()) {
-                    smeltSpecial();
-                    smelted = true;
+        int previous = progress;
+        boolean special = warmth > 0 && getSpecialResult() != null;
+        boolean changed = false;
+        progress = 0;
+        for (int slot = 0; slot < work.length; slot++) {
+            int before = work[slot];
+            CraftPlan plan = warmth > 0 && !special ? planFor(slot, slot + 4) : null;
+            CraftState smelt = smelts[slot];
+            if (!smelt.holds(plan)) {
+                if (smelt.isRunning() || plan != null) {
+                    smelt.follow(plan);
+                    changed = true;
                 }
+                work[slot] = 0;
             }
-        } else for (int a = 0; a < 4; a++) {
-            CraftPlan plan = planFor(a, a + 4);
             if (plan != null) {
-                canSmelt = true;
-
-                // Payout looks the recipe up afresh, never from the cache
-                if (progress >= getMaxTime() && (plan = freshPlanFor(a, a + 4)) != null) {
-                    List<ItemStack> spill = new ArrayList<>();
-                    plan.apply(CraftInventory.of(this), spill);
-                    for (ItemStack stack : spill) {
-                        InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, stack);
+                if (work[slot] >= getMaxTime()) {
+                    CraftPlan fresh = freshPlanFor(slot, slot + 4);
+                    if (smelt.holds(fresh)) {
+                        applyWithReturns(fresh);
                     }
-                    smelted = true;
+                    work[slot] = 0;
+                    smelt.follow(null);
+                } else {
+                    work[slot] += warmth;
                 }
             }
+            changed |= before != work[slot];
+            progress = Math.max(progress, work[slot]);
         }
-
-        if (canSmelt) {
-            // Whole degrees above the air, as heat counted from zero before ambient temperature
-            progress += warmth;
+        if (special && canFitSpecialResult()) {
+            if (specialWork >= getMaxTime()) {
+                smeltSpecial();
+                specialWork = 0;
+            } else {
+                specialWork += warmth;
+            }
+            progress = specialWork;
+        } else {
+            specialWork = 0;
         }
-        if (!canSmelt || smelted) {
-            progress = 0;
-        }
+        if (changed || previous != progress) saveLater();
     }
+
+    private int specialWork;
 
     private boolean canFitSpecialResult() {
         ItemStack spec = getSpecialResult();
@@ -473,18 +477,7 @@ public class TileEntityBigFurnace extends TileEntityStation
             if (furn != null && furn.hasSmeltingWork() && inv[0] != null && isItemFuel(inv[0])) {
                 fuel = maxFuel = getItemBurnTime(inv[0]);
                 maxHeat = getItemHeat(inv[0]);
-                // One unit is burned, so only one container comes back. Replacing the whole stack with a single
-                // container destroyed the rest of it.
-                ItemStack cont = SafeStacks.containerOf(inv[0]);
-
-                decrStackSize(0, 1);
-                if (cont != null) {
-                    if (inv[0] == null) {
-                        inv[0] = cont;
-                    } else {
-                        InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, cont);
-                    }
-                }
+                spendFuel(0);
             }
             if (fuel <= 0) {
                 maxHeat = 0;
@@ -582,6 +575,7 @@ public class TileEntityBigFurnace extends TileEntityStation
         super.readFromNBT(nbt);
 
         inv = InventorySlots.read(nbt, "Items", inv.length);
+        readReturns(nbt, inv);
 
         justShared = nbt.getInteger("Shared");
 
@@ -593,12 +587,18 @@ public class TileEntityBigFurnace extends TileEntityStation
         thermalInitialized = nbt.getBoolean("AmbientHeat");
         maxHeat = nbt.getFloat("maxHeat");
 
-        progress = nbt.getInteger("progress");
+        // Old saves only knew the shared meter. No slot can claim that work safely.
+        progress = specialWork = 0;
+        for (int slot = 0; slot < work.length; slot++) {
+            NBTTagCompound saved = nbt.getCompoundTag("Smelt" + slot);
+            smelts[slot].read(saved);
+            work[slot] = smelts[slot].isRunning() ? Math.max(0, Math.min(getMaxTime(), saved.getInteger("Work"))) : 0;
+            progress = Math.max(progress, work[slot]);
+        }
         aboveType = nbt.getInteger("Level");
         // Earlier versions let an unheated furnace accumulate negative heat and progress; clamp on load so a saved
         // debt does not have to be worked off before the first smelt
         if (!thermalInitialized && heat < 0F) heat = 0F;
-        if (progress < 0) progress = 0;
     }
 
     public void writeToNBT(NBTTagCompound nbt) {
@@ -616,7 +616,18 @@ public class TileEntityBigFurnace extends TileEntityStation
         nbt.setFloat("maxHeat", maxHeat);
 
         nbt.setInteger("progress", progress);
+        for (int slot = 0; slot < work.length; slot++) {
+            if (!smelts[slot].isRunning()) {
+                nbt.removeTag("Smelt" + slot);
+                continue;
+            }
+            NBTTagCompound saved = new NBTTagCompound();
+            smelts[slot].write(saved);
+            saved.setInteger("Work", work[slot]);
+            nbt.setTag("Smelt" + slot, saved);
+        }
 
+        writeReturns(nbt, inv);
         InventorySlots.write(nbt, "Items", inv);
     }
 
@@ -726,7 +737,9 @@ public class TileEntityBigFurnace extends TileEntityStation
         if (isHeater()) {
             return slot == 0 && isItemFuel(item);
         }
-        return slot < 4 && item != null
+        return slot >= 0 && slot < 4
+                && !isReturned(slot, inv[slot])
+                && item != null
                 && (MFRecipes.accepts(MFRecipes.BIG_FURNACE, item) || vanillaResult(item) != null);
     }
 
@@ -742,10 +755,10 @@ public class TileEntityBigFurnace extends TileEntityStation
     @Override
     public boolean canExtractItem(int slot, ItemStack item, int side) {
         if (!isHeater()) {
-            return slot >= 4;
+            return slot >= 4 && slot < inv.length || isReturned(slot, item);
         }
         // Anything left in the fuel slot that no longer burns is spent container, so let automation clear it
-        return item != null && !isItemFuel(item);
+        return slot == 0 && item != null && !isItemFuel(item);
     }
 
     public int getCookProgressScaled(int i) {

@@ -133,6 +133,49 @@ public class WorldCycleTest {
         }
     }
 
+    @GameTest(timeoutTicks = 260, template = Templates.BIG_FURNACE)
+    public static void lateAndReplacedInputsNeedTheirOwnHeat(GameTestHelper helper) {
+        Stations.begin(helper);
+        TileEntityBigFurnace heater = Templates.heater(helper);
+        TileEntityBigFurnace furnace = seeded(helper, Templates.furnace(helper), heater);
+        reload(tx -> {
+            tx.add(
+                    MFRecipes.BIG_FURNACE,
+                    id("big_furnace", "seed"),
+                    ProcessRecipe.of(Input.of(seed), new ItemStack(flour)),
+                    0);
+            tx.add(
+                    MFRecipes.BIG_FURNACE,
+                    id("big_furnace", "ore"),
+                    ProcessRecipe.of(Input.of(ore), new ItemStack(bar)),
+                    0);
+        });
+        furnace.setInventorySlotContents(1, new ItemStack(seed));
+        Stations.keepUntilFinished();
+        boolean[] changed = { false };
+        boolean[] firstDone = { false };
+        helper.succeedWhen(() -> {
+            stokeOnceBuilt(heater);
+            if (!changed[0] && furnace.progress >= furnace.getMaxTime() / 2) {
+                changed[0] = true;
+                furnace.setInventorySlotContents(1, new ItemStack(ore));
+                furnace.setInventorySlotContents(2, new ItemStack(seed));
+            }
+            if (furnace.getStackInSlot(4) == null) return false;
+            assertTrue(changed[0]);
+            assertSame(flour, furnace.getStackInSlot(4).getItem());
+            if (!firstDone[0]) {
+                assertNull("replacement inherited heat", furnace.getStackInSlot(5));
+                assertNull("late addition inherited heat", furnace.getStackInSlot(6));
+                firstDone[0] = true;
+            }
+            if (furnace.getStackInSlot(5) == null || furnace.getStackInSlot(6) == null) return false;
+            assertSame(bar, furnace.getStackInSlot(5).getItem());
+            assertSame(flour, furnace.getStackInSlot(6).getItem());
+            return true;
+        });
+    }
+
     @GameTest(timeoutTicks = 200, template = Templates.BIG_FURNACE)
     public static void builtBigFurnaceSmeltsOverItsHeater(GameTestHelper helper) throws Exception {
         Stations.begin(helper);

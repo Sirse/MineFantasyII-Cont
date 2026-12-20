@@ -6,7 +6,6 @@ import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.player.EntityPlayer;
-import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.IIcon;
 import net.minecraft.world.World;
@@ -58,24 +57,14 @@ public class BlockBloomery extends BlockStation<TileEntityBloomery> {
             float yOffset, float zOffset) {
         TileEntityBloomery tile = getTile(world, x, y, z);
         if (tile != null) {
-            ItemStack held = user.getHeldItem();
 
             // Hammer
             if (!user.isSwingInProgress && tile.tryHammer(user)) {
                 return true;
             }
             // Light
-            int l = ItemLighterMF.tryUse(held, user);
-            if (!tile.isActive && !tile.hasBloom()) {
-                if (held != null && l != 0) {
-                    user.playSound("fire.ignite", 1.0F, 1.0F);
-                    if (world.isRemote) return true;
-                    if (l == 1 && tile.light(user)) {
-                        held.damageItem(1, user);
-                    }
-                    return true;
-                }
-            }
+            if (!tile.isActive && !tile.hasBloom() && ItemLighterMF.lightStation(user, () -> tile.light(user)))
+                return true;
             // GUI
             if (!world.isRemote && !tile.isActive && !tile.hasBloom()) {
                 user.openGui(MineFantasyII.instance, 0, world, x, y, z);

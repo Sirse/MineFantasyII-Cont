@@ -18,7 +18,11 @@ import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.recipe.RecipeEntry;
 import minefantasy.mf2.item.list.ComponentListMF;
 
-public class TileEntityQuern extends TileEntityStation implements Diagnosis.Source {
+public class TileEntityQuern extends TileEntityContainerStation implements Diagnosis.Source {
+
+    public TileEntityQuern() {
+        super(1);
+    }
 
     public int turnAngle;
     private ItemStack[] inv = new ItemStack[3]; // 0 input, 1 pot, 2 output
@@ -40,7 +44,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
         ItemStack pot = inv[1];
         RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.QUERN, input, recipe -> {
             boolean consumePot = recipe.get(MFRecipeKeys.CONSUME_POT, true);
-            return (!consumePot || pot != null)
+            return (!consumePot || isPot(pot))
                     && Requirements.QUERN.stationFits(getTier(), recipe.get(MFRecipeKeys.TIER, 0));
         });
         if (entry == null) {
@@ -53,7 +57,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
             plan.use(1, Input.of(pot).amount(1), pot);
         }
         CraftPlan built = plan.build();
-        return built.canApply(CraftInventory.of(this)) ? CheckResult.success(built)
+        return built.canApplySpilling(CraftInventory.of(this)) ? CheckResult.success(built)
                 : CheckResult.failure(CheckResult.Reason.OUTPUT_FULL);
     }
 
@@ -73,7 +77,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
                         entry -> {
                             ProcessRecipe recipe = entry.getRecipe();
                             CheckResult.Reason reason = recipe.getInput().explain(input);
-                            if (reason == null && recipe.get(MFRecipeKeys.CONSUME_POT, true) && pot == null) {
+                            if (reason == null && recipe.get(MFRecipeKeys.CONSUME_POT, true) && !isPot(pot)) {
                                 reason = CheckResult.Reason.of("pot");
                             }
                             return reason != null ? reason
@@ -86,7 +90,9 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
     }
 
     public static boolean isPot(ItemStack item) {
-        return item != null && item.getItem() == ComponentListMF.clay_pot;
+        return item != null && item.getItem() == ComponentListMF.clay_pot
+                && item.stackSize > 0
+                && item.stackSize <= item.getMaxStackSize();
     }
 
     /** The same valid grind as check(), with an explanation when a pot or station tier prevents it. */
@@ -96,7 +102,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
         if (result.isSuccess() || result.getReason() != CheckResult.Reason.NO_RECIPE) return result;
         RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.QUERN, inv[0]);
         if (entry == null) return result;
-        if (entry.getRecipe().get(MFRecipeKeys.CONSUME_POT, true) && inv[1] == null) {
+        if (entry.getRecipe().get(MFRecipeKeys.CONSUME_POT, true) && !isPot(inv[1])) {
             return CheckResult.failure(CheckResult.Reason.of("pot"));
         }
         CheckResult.Reason problem = Requirements.QUERN
@@ -158,7 +164,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
             return true;
         }
         worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.craftprimitive", 0.5F, 1.2F);
-        return result.getPlan().apply(CraftInventory.of(this));
+        return applyWithReturns(result.getPlan());
     }
 
     private int getTier() {
@@ -172,19 +178,14 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
 
     @Override
     public boolean isItemValidForSlot(int slot, ItemStack item) {
-        if (isInput(item)) {
-            return slot == 0;
-        }
-        if (item != null && item.getItem() == ComponentListMF.clay_pot) {
-            return slot == 1;
-        }
-        return false;
+        return slot == 0 ? !isReturned(0, inv[0]) && isInput(item) : slot == 1 && isPot(item);
     }
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         inv = InventorySlots.read(nbt, "Items", inv.length);
+        readReturns(nbt, inv);
     }
 
     @Override
@@ -192,6 +193,7 @@ public class TileEntityQuern extends TileEntityStation implements Diagnosis.Sour
         super.writeToNBT(nbt);
 
         InventorySlots.write(nbt, "Items", inv);
+        writeReturns(nbt, inv);
     }
 
     @SideOnly(Side.CLIENT)

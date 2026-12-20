@@ -16,7 +16,6 @@ import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.recipe.CheckResult;
-import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.Diagnosis;
 import minefantasy.mf2.api.recipe.Input;
@@ -29,7 +28,11 @@ import minefantasy.mf2.api.rpg.SkillList;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFC;
 import minefantasy.mf2.item.heatable.ItemHeated;
 
-public class TileEntityBloomery extends TileEntityStation implements Diagnosis.Source {
+public class TileEntityBloomery extends TileEntityContainerStation implements Diagnosis.Source {
+
+    public TileEntityBloomery() {
+        super(1);
+    }
 
     public float progress, progressMax;
     /**
@@ -88,7 +91,9 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         if (hasBloom()) {
             return CheckResult.Reason.of("bloom_present");
         }
-        if (inv[SLOT_INPUT] == null || inv[SLOT_CARBON] == null) {
+        if (inv[SLOT_INPUT] == null || inv[SLOT_INPUT].stackSize <= 0
+                || isReturned(SLOT_INPUT, inv[SLOT_INPUT])
+                || inv[SLOT_CARBON] == null) {
             return CheckResult.Reason.MISSING_INPUT;
         }
         if (MineFantasyFuels.getCarbon(inv[SLOT_CARBON]) <= 0) {
@@ -117,6 +122,7 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         }
         ItemStack bloom = recipe.getOutput();
         bloom.stackSize = input.stackSize;
+        if (!canFitOutput(SLOT_BLOOM, bloom)) return CheckResult.failure(CheckResult.Reason.OUTPUT_FULL);
         return CheckResult.success(
                 CraftPlan.builder(entry.getId(), MFRecipes.BLOOMERY.published().getGeneration(), SLOT_BLOOM)
                         .use(SLOT_INPUT, recipe.getInput().amount(input.stackSize), input)
@@ -153,6 +159,7 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
                     return;
                 }
                 ++progress;
+                saveLater();
                 if (progress >= progressMax) {
                     smeltItem();
                 }
@@ -170,11 +177,10 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         sendState(false);
     }
 
-    /**
-     * Light the bloomery, starting the process.
-     *
-     * @return true if it can smelt
-     */
+    private int batchTime() {
+        return inv[SLOT_INPUT] == null ? 0 : inv[SLOT_INPUT].stackSize * BloomRecipe.TICKS_PER_ITEM;
+    }
+
     public boolean light(EntityPlayer user) {
         if (isActive || !worldObj.canBlockSeeTheSky(xCoord, yCoord + 1, zCoord)) {
             return false;
@@ -186,8 +192,9 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         if (!worldObj.isRemote) {
             isActive = true;
             progress = 0;
-            progressMax = inv[SLOT_INPUT].stackSize * BloomRecipe.TICKS_PER_ITEM;
+            progressMax = batchTime();
             project.start(result.getPlan());
+            saveLater();
             Sounds.at(this, "fire.ignite", 1.0F, 1.0F);
         }
         return true;
@@ -209,17 +216,19 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         isActive = false;
         progress = progressMax = 0;
         project.clear();
+        saveLater();
     }
 
     /**
      * Consumes all input and carbon and sets the bloom, if the plan still holds.
      */
     public void smeltItem() {
+        if (worldObj == null || worldObj.isRemote || !isActive) return;
         CheckResult result = check(null);
-        if (project.holds(result)) {
-            result.getPlan().apply(CraftInventory.of(this));
-        }
+        boolean valid = project.holds(result);
+        // Close the cycle before returning containers, since spawning a drop can trigger callbacks.
         extinguish();
+        if (valid) applyWithReturns(result.getPlan());
     }
 
     public boolean tryHammer(EntityPlayer user) {
@@ -238,20 +247,16 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
             ToolHelper.wearCrafterTool(user);
 
             if (rand.nextFloat() * 10F < pwr) {
-                ItemStack drop = inv[2].copy();
-                --inv[2].stackSize;
-                if (inv[2].stackSize <= 0) {
-                    inv[2] = null;
-                }
+                ItemStack drop = decrStackSize(2, 1);
                 if (RPGElements.isSystemActive && RPGElements.getLevel(user, SkillList.artisanry) <= 20)// Only gain xp
                 // up to level
                 // 20
                 {
                     SkillList.artisanry.addXP(user, 1);
                 }
-                drop.stackSize = 1;
                 drop = ItemHeated.createHotItem(drop, 1200);
-                Drops.still(worldObj, xCoord + 0.5D, yCoord + 1.25D, zCoord + 0.5D, drop, 10);
+                if (!Drops.tryStill(worldObj, xCoord + 0.5D, yCoord + 1.25D, zCoord + 0.5D, drop.copy(), 10))
+                    StationReturns.defer(this, drop);
                 syncData();
             }
             Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, 1.0F);
@@ -279,7 +284,7 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         if (item != null && TileEntityBlastFC.isCarbon(item)) {
             return slot == 1;
         }
-        if (isInput(item)) {
+        if (!isReturned(SLOT_INPUT, inv[SLOT_INPUT]) && isInput(item)) {
             return slot == SLOT_INPUT;
         }
         return false;
@@ -289,14 +294,21 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
         inv = InventorySlots.read(nbt, "Items", inv.length);
+        readReturns(nbt, inv);
         progress = nbt.getFloat("Progress");
         progressMax = nbt.getFloat("ProgressMax");
         hasBloom = nbt.getBoolean("hasBloom");
         isActive = nbt.getBoolean("isActive");
         project.read(nbt);
-        if (isActive && !project.isRunning()) {
-            // A 2.x smelt: nothing proves which recipe it ran, so it restarts. The items stay in their slots.
-            extinguish();
+        if (!isActive || !project.isRunning()
+                || progressMax != batchTime()
+                || !Float.isFinite(progress)
+                || progress < 0
+                || progress >= progressMax) {
+            // Unbound or corrupt work must not lock the furnace or pay out a shortened batch.
+            project.clear();
+            isActive = false;
+            progress = progressMax = 0;
         }
     }
 
@@ -305,6 +317,7 @@ public class TileEntityBloomery extends TileEntityStation implements Diagnosis.S
         super.writeToNBT(nbt);
 
         InventorySlots.write(nbt, "Items", inv);
+        writeReturns(nbt, inv);
 
         nbt.setFloat("Progress", progress);
         nbt.setFloat("ProgressMax", progressMax);

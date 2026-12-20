@@ -4,6 +4,8 @@ import static minefantasy.mf2.block.tileentity.Stations.*;
 import static minefantasy.mf2.gametest.Assert.*;
 import static minefantasy.mf2.gametest.TestItems.*;
 
+import java.util.Arrays;
+
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
@@ -16,9 +18,12 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
+import minefantasy.mf2.api.recipe.Usage;
+import minefantasy.mf2.api.refine.Alloy;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFC;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFH;
+import minefantasy.mf2.gametest.Templates;
 
 /**
  * Vanilla hoppers feeding and emptying stations: each station takes only what belongs in a slot and gives out only its
@@ -52,6 +57,131 @@ public class AutomationTest {
             }
         }
         return count;
+    }
+
+    /** Swap the heat source for a real hopper after the batch finishes. */
+    private static void collect(GameTestHelper helper, TileEntityStation station) {
+        helper.getWorld().setBlock(station.xCoord, station.yCoord - 1, station.zCoord, Blocks.hopper);
+        TileEntityHopper hopper = (TileEntityHopper) helper.getWorld()
+                .getTileEntity(station.xCoord, station.yCoord - 1, station.zCoord);
+        for (int i = 0; i < 5; i++) hopper.setInventorySlotContents(i, new ItemStack(Items.stick, 63));
+        assertFalse("hopper accepted an incompatible stack", TileEntityHopper.func_145891_a(hopper));
+        assertEquals(2, count(station, emptyJar));
+        for (int i = 0; i < 5; i++) hopper.setInventorySlotContents(i, null);
+        for (int i = 0; i < 5; i++) TileEntityHopper.func_145891_a(hopper);
+        assertEquals(1, count(hopper, bar));
+        assertEquals(2, count(hopper, emptyJar));
+        assertEquals(0, count(station, emptyJar));
+        station.setInventorySlotContents(0, new ItemStack(emptyJar));
+        TileEntityHopper.func_145891_a(hopper);
+        assertEquals("a replacement stack inherited the return slot", 1, count(station, emptyJar));
+    }
+
+    private static TileEntityCrucible autoCrucible(GameTestHelper helper) {
+        for (int[] side : new int[][] { { 1, 2 }, { 3, 2 }, { 2, 1 }, { 2, 3 } }) {
+            helper.setBlock(side[0], 2, side[1], BlockListMF.firebricks);
+        }
+        helper.setBlock(2, 1, 2, Blocks.lava);
+        helper.setBlock(2, 2, 2, BlockListMF.crucibleauto);
+        return helper.assertTileEntityPresent(TileEntityCrucible.class, 2, 2, 2);
+    }
+
+    @GameTest
+    public static void incompatibleOutputStopsAutoCrucibleProgress(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            ItemStack product = new ItemStack(bar).setStackDisplayName("alloy");
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.ALLOY,
+                            id("alloy", "tagged"),
+                            new Alloy(product, 0, Arrays.asList(new ItemStack(metaBar), new ItemStack(junk))),
+                            0));
+            TileEntityCrucible pot = autoCrucible(helper);
+            pot.setInventorySlotContents(0, new ItemStack(metaBar));
+            pot.setInventorySlotContents(1, new ItemStack(junk));
+            pot.setInventorySlotContents(9, new ItemStack(bar));
+            pot.updateEntity();
+            assertEquals(0F, pot.progress, 0F);
+            assertEquals(1, count(pot, metaBar));
+            assertEquals(1, count(pot, junk));
+            assertEquals(1, count(pot, bar));
+            pot.setInventorySlotContents(9, product.copy());
+            pot.updateEntity();
+            assertTrue(pot.progress > 0);
+            pot.progress = pot.progressMax;
+            pot.updateEntity();
+            assertEquals(2, count(pot, bar));
+            assertEquals(0, count(pot, metaBar));
+            assertEquals(0, count(pot, junk));
+            assertTrue(ItemStack.areItemStackTagsEqual(product, pot.getStackInSlot(9)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void autoCrucibleReleasesOnlyReturnedJars(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.ALLOY,
+                            id("alloy", "auto_jars"),
+                            new Alloy(new ItemStack(bar), 0, Arrays.asList(new ItemStack(jar), new ItemStack(jar))),
+                            0));
+            TileEntityCrucible pot = autoCrucible(helper);
+            pot.setInventorySlotContents(0, new ItemStack(jar));
+            pot.setInventorySlotContents(1, new ItemStack(jar));
+            assertFalse(pot.canExtractItem(0, pot.getStackInSlot(0), 0));
+            pot.updateEntity();
+            pot.progress = pot.progressMax;
+            pot.updateEntity();
+            assertEquals(2, count(pot, emptyJar));
+            collect(helper, pot);
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = Templates.BIG_FURNACE)
+    public static void furnaceReleasesJarsAndKeepsCatalysts(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(tx -> {
+                tx.add(
+                        MFRecipes.BIG_FURNACE,
+                        id("big_furnace", "auto_jars"),
+                        ProcessRecipe.of(Input.of(jar).amount(2).usage(Usage.CONTAINER), new ItemStack(bar)),
+                        0);
+                tx.add(
+                        MFRecipes.BIG_FURNACE,
+                        id("big_furnace", "catalyst"),
+                        ProcessRecipe.of(Input.of(wrappedFuel).usage(Usage.CATALYST), new ItemStack(flour)),
+                        0);
+            });
+            TileEntityBigFurnace heater = Templates.heater(helper);
+            TileEntityBigFurnace furnace = Templates.furnace(helper);
+            furnace.setInventorySlotContents(0, new ItemStack(jar, 2));
+            furnace.setInventorySlotContents(1, new ItemStack(wrappedFuel));
+            heater.updateEntity();
+            heater.fuel = 100000;
+            heater.maxHeat = 2000;
+            heater.heat = 2000;
+            for (int i = 0; i < 180 && furnace.getStackInSlot(4) == null; i++) {
+                heater.updateEntity();
+                furnace.updateEntity();
+            }
+            assertEquals(2, count(furnace, emptyJar));
+            assertEquals("catalyst consumed", 1, count(furnace, wrappedFuel));
+            collect(helper, furnace);
+            assertEquals("catalyst extracted", 1, count(furnace, wrappedFuel));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
     }
 
     // region crucible

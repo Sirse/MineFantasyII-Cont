@@ -6,8 +6,11 @@ import static minefantasy.mf2.gametest.TestItems.*;
 
 import java.util.Arrays;
 
+import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntityHopper;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
@@ -17,9 +20,12 @@ import minefantasy.mf2.api.cooking.CookRecipe;
 import minefantasy.mf2.api.crafting.GridRecipe;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.refine.BloomRecipe;
+import minefantasy.mf2.api.recipe.CheckResult;
 import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.recipe.Usage;
+import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.item.list.ComponentListMF;
 
 /**
  * Recipes driven through the real stations: what the inventory holds after a craft, a reload in the middle of the work,
@@ -52,10 +58,30 @@ public class StationBoundaryTest {
     }
 
     @GameTest
+    public static void quernRejectsAnUnrelatedPot(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityQuern quern = quern(new ItemStack(seed), new ItemStack(pot), null);
+            assertFalse(quern.inspectWork().isSuccess());
+            assertFalse(quern.onRevolutionComplete());
+            assertSame(seed, quern.getStackInSlot(0).getItem());
+            assertSame(pot, quern.getStackInSlot(1).getItem());
+            assertNull(quern.getStackInSlot(2));
+            quern.setInventorySlotContents(1, new ItemStack(ComponentListMF.clay_pot));
+            assertTrue(quern.onRevolutionComplete());
+            assertFalse(quern.onRevolutionComplete());
+            assertEquals(1, size(quern.getStackInSlot(2)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void quernUsesOnePotPerGrindNotTheStack(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
         try {
-            TileEntityQuern quern = quern(new ItemStack(seed, 3), new ItemStack(pot, 16), null);
+            TileEntityQuern quern = quern(new ItemStack(seed, 3), new ItemStack(ComponentListMF.clay_pot, 16), null);
             assertTrue(quern.onRevolutionComplete());
             assertEquals(2, size(quern.getStackInSlot(0)));
             assertEquals(15, size(quern.getStackInSlot(1)));
@@ -70,7 +96,7 @@ public class StationBoundaryTest {
     public static void quernTakesTheRecipeAmount(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
         try {
-            TileEntityQuern quern = quern(new ItemStack(ore, 3), new ItemStack(pot, 4), null);
+            TileEntityQuern quern = quern(new ItemStack(ore, 3), new ItemStack(ComponentListMF.clay_pot, 4), null);
             assertTrue(quern.onRevolutionComplete());
             assertEquals(1, size(quern.getStackInSlot(0)));
             assertEquals(3, size(quern.getStackInSlot(1)));
@@ -85,7 +111,10 @@ public class StationBoundaryTest {
     public static void quernWithAFullOutputChangesNothing(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
         try {
-            TileEntityQuern quern = quern(new ItemStack(seed, 3), new ItemStack(pot, 16), new ItemStack(flour, 64));
+            TileEntityQuern quern = quern(
+                    new ItemStack(seed, 3),
+                    new ItemStack(ComponentListMF.clay_pot, 16),
+                    new ItemStack(flour, 64));
             assertFalse(quern.onRevolutionComplete());
             assertEquals(3, size(quern.getStackInSlot(0)));
             assertEquals(16, size(quern.getStackInSlot(1)));
@@ -132,6 +161,128 @@ public class StationBoundaryTest {
         assertTrue(bloomery.light(null));
         assertTrue(bloomery.isActive);
         return bloomery;
+    }
+
+    @GameTest
+    public static void bloomeryChecksTheWholeBatchBeforeLighting(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLOOMERY,
+                            id("bloomery", "limited"),
+                            BloomRecipe.of(Input.of(metaBar), new ItemStack(blade)),
+                            0));
+            helper.setBlock(1, 1, 1, BlockListMF.bloomery);
+            TileEntityBloomery furnace = helper.assertTileEntityPresent(TileEntityBloomery.class, 1, 1, 1);
+            furnace.setInventorySlotContents(0, new ItemStack(metaBar, 2));
+            furnace.setInventorySlotContents(1, new ItemStack(carbon));
+            assertEquals(CheckResult.Reason.OUTPUT_FULL, furnace.check(null).getReason());
+            assertFalse(furnace.light(null));
+            assertFalse(furnace.isActive);
+            assertEquals(2, size(furnace.getStackInSlot(0)));
+            assertEquals(1, size(furnace.getStackInSlot(1)));
+            furnace.decrStackSize(0, 1);
+            assertTrue(furnace.light(null));
+            furnace.progress = furnace.progressMax - 1;
+            furnace.updateEntity();
+            assertSame(blade, furnace.getStackInSlot(2).getItem());
+            assertNull(furnace.getStackInSlot(0));
+            assertNull(furnace.getStackInSlot(1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void bloomeryRecoversFromCorruptTimersWithoutSpendingTheBatch(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityBloomery furnace = litBloomery();
+            furnace.updateEntity();
+            NBTTagCompound saved = new NBTTagCompound();
+            furnace.writeToNBT(saved);
+            for (float bad : new float[] { Float.NaN, Float.POSITIVE_INFINITY, -1F, 0F, 1F, 99999F }) {
+                NBTTagCompound corrupt = (NBTTagCompound) saved.copy();
+                corrupt.setFloat("ProgressMax", bad);
+                furnace.readFromNBT(corrupt);
+                furnace.updateEntity();
+                assertFalse(furnace.isActive);
+                assertEquals(0F, furnace.progress, 0F);
+                if (bad != 0 && bad != 1) {
+                    corrupt = (NBTTagCompound) saved.copy();
+                    corrupt.setFloat("Progress", bad);
+                    furnace.readFromNBT(corrupt);
+                    furnace.updateEntity();
+                    assertFalse(furnace.isActive);
+                }
+                assertEquals(4, size(furnace.getStackInSlot(0)));
+                assertEquals(1, size(furnace.getStackInSlot(1)));
+                assertNull(furnace.getStackInSlot(2));
+                assertTrue(furnace.light(null));
+            }
+            furnace.readFromNBT(saved);
+            furnace.updateEntity();
+            assertEquals(2F, furnace.progress, 0F);
+            furnace.progress = furnace.progressMax - 1;
+            furnace.updateEntity();
+            assertEquals(4, size(furnace.getStackInSlot(2)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void bloomeryHopperOnlyTakesReturnedJarsAndBloom(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            reload(tx -> {
+                tx.add(
+                        MFRecipes.BLOOMERY,
+                        id("bloomery", "jar"),
+                        BloomRecipe.of(Input.of(jar).usage(Usage.CONTAINER), new ItemStack(bar)),
+                        0);
+                tx.add(
+                        MFRecipes.BLOOMERY,
+                        id("bloomery", "empty"),
+                        BloomRecipe.of(Input.of(emptyJar), new ItemStack(flour)),
+                        0);
+            });
+            helper.setBlock(1, 2, 1, BlockListMF.bloomery);
+            helper.setBlock(1, 1, 1, Blocks.hopper);
+            TileEntityBloomery furnace = helper.assertTileEntityPresent(TileEntityBloomery.class, 1, 2, 1);
+            TileEntityHopper hopper = helper.assertTileEntityPresent(TileEntityHopper.class, 1, 1, 1);
+            furnace.setInventorySlotContents(0, new ItemStack(jar));
+            furnace.setInventorySlotContents(1, new ItemStack(carbon));
+            assertFalse(TileEntityHopper.func_145891_a(hopper));
+            assertTrue(furnace.light(null));
+            furnace.progress = furnace.progressMax - 1;
+            furnace.updateEntity();
+            assertSame(emptyJar, furnace.getStackInSlot(0).getItem());
+            assertSame(bar, furnace.getStackInSlot(2).getItem());
+            NBTTagCompound saved = new NBTTagCompound();
+            furnace.writeToNBT(saved);
+            furnace.readFromNBT(saved);
+            assertFalse(furnace.canInsertItem(0, new ItemStack(emptyJar), 1));
+            for (int i = 0; i < 5; i++) hopper.setInventorySlotContents(i, new ItemStack(Items.stick, 63));
+            assertFalse(TileEntityHopper.func_145891_a(hopper));
+            hopper.setInventorySlotContents(0, null);
+            hopper.setInventorySlotContents(1, null);
+            assertTrue(TileEntityHopper.func_145891_a(hopper));
+            assertTrue(TileEntityHopper.func_145891_a(hopper));
+            assertFalse(TileEntityHopper.func_145891_a(hopper));
+            assertSame(emptyJar, hopper.getStackInSlot(0).getItem());
+            assertSame(bar, hopper.getStackInSlot(1).getItem());
+            furnace.setInventorySlotContents(0, new ItemStack(emptyJar));
+            assertFalse(TileEntityHopper.func_145891_a(hopper));
+            furnace.setInventorySlotContents(1, new ItemStack(carbon));
+            assertTrue(furnace.light(null));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
     }
 
     @GameTest

@@ -22,6 +22,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.block.basic.BlockStation;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.tileentity.TileEntityCrucible;
@@ -144,25 +145,26 @@ public class BlockCrucible extends BlockStation<TileEntityCrucible> {
                 }
                 return true;
             }
-            if (tier >= 2) {
+            if (!world.isRemote && tier >= 2) {
                 BlockCrucible.updateFurnaceBlockState(tile.isCoated(), world, x, y, z);
             }
             ItemStack out = tile.getStackInSlot(tile.getSizeInventory() - 1);
             if (held != null && held.getItem() == ComponentListMF.ingot_mould
                     && out != null
                     && !(out.getItem() instanceof ItemBlock)) {
+                if (world.isRemote || PlayerModeHelper.isSpectator(user) || held.stackSize <= 0 || out.stackSize <= 0)
+                    return true;
                 ItemStack result = out.copy();
                 result.stackSize = 1;
-                tile.decrStackSize(tile.getSizeInventory() - 1, 1);
-
                 ItemStack mould = ItemFilledMould.createMould(result);
+                int slot = held.stackSize == 1 ? user.inventory.currentItem : Drops.roomFor(user, mould, -1);
+                if (slot < 0 || tile.decrStackSize(tile.getSizeInventory() - 1, 1) == null) return true;
                 if (held.stackSize == 1) {
                     user.setCurrentItemOrArmor(0, mould);
                 } else {
                     --held.stackSize;
-                    if (!world.isRemote) {
-                        Drops.spawn(world, user.posX, user.posY, user.posZ, mould, 0);
-                    }
+                    if (!Drops.trySpawn(world, user.posX, user.posY, user.posZ, mould.copy(), 0))
+                        Drops.restoreToSlot(user, slot, mould);
                 }
                 return true;
             }

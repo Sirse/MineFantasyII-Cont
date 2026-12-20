@@ -1,7 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 import net.minecraft.block.Block;
@@ -17,14 +15,11 @@ import minefantasy.mf2.api.crafting.IHeatUser;
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.Requirements;
 import minefantasy.mf2.api.heating.AmbientTemperature;
-import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.recipe.CheckResult;
-import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.RecipeEntry;
-import minefantasy.mf2.api.recipe.RecipeId;
 import minefantasy.mf2.api.refine.Alloy;
 import minefantasy.mf2.api.refine.AlloyRecipes;
 import minefantasy.mf2.api.refine.SmokeMechanics;
@@ -32,7 +27,7 @@ import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.block.refining.BlockCrucible;
 import minefantasy.mf2.block.tileentity.blastfurnace.TileEntityBlastFH;
 
-public class TileEntityCrucible extends TileEntityStation implements ISidedInventory, IHeatUser {
+public class TileEntityCrucible extends TileEntityContainerStation implements ISidedInventory, IHeatUser {
 
     // Constants
     private static final int GRID_SLOT_COUNT = 9;
@@ -50,19 +45,24 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
 
     private int cachedTier = -1;
     private boolean cachedCoated;
+
     public float progress = 0;
     public float progressMax = BASE_PROGRESS_MAX;
     public float temperature;
     private ItemStack[] inventory = new ItemStack[INVENTORY_SIZE];
     private final Random rand = new Random();
     private ItemStack cachedRecipeOutput;
-    private RecipeId cachedRecipeId;
+    private final CraftState craft = new CraftState();
     private int[] cachedRequiredAmounts;
     private long cachedRecipeVersion = -1;
     /**
      * Set whenever the contents change before a world is available (NBT load); cleared on the next server tick
      */
     private boolean recipeCacheDirty = true;
+
+    public TileEntityCrucible() {
+        super(GRID_SLOT_COUNT);
+    }
 
     @Override
     public void updateEntity() {
@@ -89,11 +89,14 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
         this.temperature = getTemperature(workingHeat);
         this.progressMax = ((getTier() >= 2) ? ADVANCED_PROGRESS_MAX : BASE_PROGRESS_MAX) * smeltTime;
 
+        float before = progress;
         if (wasHot && canSmelt(workingHeat)) {
             updateSmelting(workingHeat);
         } else {
             progress = 0;
         }
+
+        if (before != progress) saveLater();
 
         if (progress > 0 && rand.nextInt(4) == 0
                 && !SmokeMechanics.isOutside(worldObj, xCoord, yCoord, zCoord)
@@ -112,8 +115,7 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
         progress += (workingHeat / SMELT_TEMPERATURE_THRESHOLD);
         if (progress >= progressMax) {
             progress = 0;
-            smeltItem(workingHeat);
-            if (isAuto()) {
+            if (smeltItem(workingHeat) && isAuto()) {
                 onAutoSmelt();
             }
         }
@@ -135,20 +137,22 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
         smeltItem(getWorkingHeat());
     }
 
-    private void smeltItem(float workingHeat) {
+    private boolean smeltItem(float workingHeat) {
         if (!canSmelt(workingHeat)) {
-            return;
+            return false;
         }
 
         // The grid pays what the alloy owes per slot; containers go back to their slot or drop off the crucible
-        CraftPlan.Builder plan = CraftPlan
-                .builder(cachedRecipeId, MFRecipes.ALLOY.published().getGeneration(), OUTPUT_SLOT);
-        GridProject.addGrid(plan, this, GRID_SLOT_COUNT, cachedRequiredAmounts, false);
-        List<ItemStack> spill = new ArrayList<>();
-        if (plan.output(this.cachedRecipeOutput).build().apply(CraftInventory.of(this), spill)) {
-            GridProject.drop(this, spill);
+        CraftPlan plan = resolvePlan();
+        if (!craft.holds(plan)) {
+            progress = 0;
+            craft.follow(plan);
+            saveLater();
+            return false;
         }
-        onInventoryChanged(); // Update recipe after consuming ingredients
+        if (!applyWithReturns(plan)) return false;
+        onInventoryChanged();
+        return true;
     }
 
     private void spawnStructureParticles() {
@@ -174,20 +178,7 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
             }
         }
 
-        return hasOutputRoom();
-    }
-
-    private boolean hasOutputRoom() {
-        ItemStack result = this.cachedRecipeOutput;
-        ItemStack outputSlot = inventory[OUTPUT_SLOT];
-
-        if (outputSlot == null) {
-            return true;
-        }
-        if (CustomToolHelper.areEqual(outputSlot, result)) {
-            return (outputSlot.stackSize + result.stackSize) <= outputSlot.getMaxStackSize();
-        }
-        return false;
+        return canFitOutput(OUTPUT_SLOT, cachedRecipeOutput);
     }
 
     /** Reads the last recipe lookup; a reload waits for the next normal station update. */
@@ -216,10 +207,17 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
                 return CheckResult.Reason.MISSING_INPUT;
             }
         }
-        return hasOutputRoom() ? null : CheckResult.Reason.OUTPUT_FULL;
+        return canFitOutput(OUTPUT_SLOT, cachedRecipeOutput) ? null : CheckResult.Reason.OUTPUT_FULL;
     }
 
     void updateCachedRecipe() {
+        if (!craft.follow(resolvePlan()) && progress != 0) {
+            progress = 0;
+            saveLater();
+        }
+    }
+
+    private CraftPlan resolvePlan() {
         ItemStack[] inputs = new ItemStack[GRID_SLOT_COUNT];
         for (int i = 0; i < GRID_SLOT_COUNT; i++) {
             inputs[i] = inventory[i];
@@ -228,7 +226,6 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
         RecipeEntry<Alloy> entry = AlloyRecipes.find(inputs);
         Alloy alloy = entry == null ? null : entry.getRecipe();
         if (alloy != null && Requirements.CRUCIBLE.stationFits(getTier(), alloy.getLevel())) {
-            this.cachedRecipeId = entry.getId();
             this.cachedRecipeOutput = alloy.getRecipeOutput();
             this.cachedRequiredAmounts = alloy.getRequiredAmounts(inputs);
         } else {
@@ -236,6 +233,11 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
             this.cachedRequiredAmounts = null;
         }
         this.cachedRecipeVersion = AlloyRecipes.getVersion();
+        if (cachedRecipeOutput == null) return null;
+        CraftPlan.Builder plan = CraftPlan
+                .builder(entry.getId(), MFRecipes.ALLOY.published().getGeneration(), OUTPUT_SLOT);
+        GridProject.addGrid(plan, this, GRID_SLOT_COUNT, cachedRequiredAmounts, false);
+        return plan.output(cachedRecipeOutput).build();
     }
 
     /**
@@ -376,19 +378,23 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
     @Override
     public void writeToNBT(NBTTagCompound nbt) {
         super.writeToNBT(nbt);
+        craft.write(nbt);
         nbt.setFloat("progress", progress);
         nbt.setFloat("progressMax", progressMax);
 
+        writeReturns(nbt, inventory);
         InventorySlots.write(nbt, "Items", inventory);
     }
 
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
+        craft.read(nbt);
         progress = nbt.getFloat("progress");
         progressMax = nbt.getFloat("progressMax");
 
         inventory = InventorySlots.read(nbt, "Items", inventory.length);
+        readReturns(nbt, inventory);
         // The world is assigned after readFromNBT, so the recipe cannot be resolved yet: just mark the cache
         // stale and let the first server tick rebuild it.
         recipeCacheDirty = true;
@@ -413,7 +419,7 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
 
     @Override
     public boolean isItemValidForSlot(int slot, ItemStack item) {
-        return slot != OUTPUT_SLOT;
+        return slot >= 0 && slot < GRID_SLOT_COUNT;
     }
 
     private boolean isBlastOutput() {
@@ -425,7 +431,7 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
 
     @Override
     public int[] getAccessibleSlotsFromSide(int side) {
-        if (isBlastOutput()) {
+        if (isBlastOutput() || side == 0 && isAuto()) {
             return allSlots;
         }
         return side == 0 ? outputSlots : gridSlots;
@@ -433,12 +439,14 @@ public class TileEntityCrucible extends TileEntityStation implements ISidedInven
 
     @Override
     public boolean canInsertItem(int slot, ItemStack item, int side) {
-        return !isBlastOutput() && isItemValidForSlot(slot, item);
+        return !(side == 0 && isAuto()) && !isBlastOutput()
+                && isItemValidForSlot(slot, item)
+                && !isReturned(slot, inventory[slot]);
     }
 
     @Override
     public boolean canExtractItem(int slot, ItemStack item, int side) {
-        return isAuto() && slot == OUTPUT_SLOT;
+        return isAuto() && (slot == OUTPUT_SLOT || isReturned(slot, item));
     }
 
     @Override

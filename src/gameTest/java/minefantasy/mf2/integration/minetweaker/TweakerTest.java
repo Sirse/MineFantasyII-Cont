@@ -200,6 +200,23 @@ public class TweakerTest {
     }
 
     @GameTest
+    public static void documentedBloomeryReplacementMakesOneIronBar(GameTestHelper helper) throws Exception {
+        around(helper, () -> {
+            String id = "minefantasy2:bloomery/minecraft.iron_ore";
+            noErrors(
+                    run(
+                            "import mods.minefantasy.MF;",
+                            "import mods.minefantasy.Bloomery;",
+                            "Bloomery.replace(\"" + id
+                                    + "\", MF.stack(<minefantasy2:custom_bar>, \"iron\"), <minecraft:iron_ore>);"));
+            BloomRecipe iron = recipe(MFRecipes.BLOOMERY, RecipeId.parse(id));
+            assertTrue(iron.getInput().hasEnough(new ItemStack(Blocks.iron_ore)));
+            assertEquals(1, iron.getOutput().stackSize);
+            assertSame(CustomMaterial.getMaterial("Iron"), CustomToolHelper.getCustomPrimaryMaterial(iron.getOutput()));
+        });
+    }
+
+    @GameTest
     public static void bloomeryRefusesAmounts(GameTestHelper helper) throws Exception {
         around(helper, () -> {
             List<String> errors = run(

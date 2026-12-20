@@ -11,7 +11,7 @@ import net.minecraft.tileentity.TileEntity;
 
 import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.MineFantasyFuels;
-import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.recipe.CheckResult;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
@@ -63,11 +63,25 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
         if (tempUses <= 0 && !isCarbon(getStackInSlot(0))) {
             return CheckResult.failure(CheckResult.Reason.of("carbon", 0, 1));
         }
-        RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.BLAST_FURNACE, input);
-        if (entry == null) return CheckResult.failure(CheckResult.Reason.NO_RECIPE);
-        return CheckResult.success(
-                CraftPlan.builder(entry.getId(), MFRecipes.BLAST_FURNACE.published().getGeneration())
-                        .use(1, entry.getRecipe().getInput(), input).product(entry.getRecipe().getOutput()).build());
+        CraftPlan plan = smeltPlan(input);
+        return plan == null ? CheckResult.failure(CheckResult.Reason.NO_RECIPE) : CheckResult.success(plan);
+    }
+
+    private ItemStack cachedInput;
+    private CraftPlan cachedPlan;
+    private long cachedGeneration = -1;
+
+    CraftPlan smeltPlan(ItemStack input) {
+        long generation = MFRecipes.BLAST_FURNACE.published().getGeneration();
+        if (generation != cachedGeneration || !ItemStack.areItemStacksEqual(cachedInput, input)) {
+            RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.BLAST_FURNACE, input);
+            cachedPlan = entry == null ? null
+                    : CraftPlan.builder(entry.getId(), generation).use(1, entry.getRecipe().getInput(), input)
+                            .product(entry.getRecipe().getOutput()).build();
+            cachedInput = input.copy();
+            cachedGeneration = generation;
+        }
+        return cachedPlan;
     }
 
     @Override
@@ -127,30 +141,31 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
         if (!tile.builtChecked) tile.updateBuild();
         if (!tile.isBuilt) return;
 
-        for (int a = 0; a < getSizeInventory(); a++) {
-            ItemStack mySlot = getStackInSlot(a);
-
-            if (mySlot != null && canShare(mySlot, a)) {
-                ItemStack theirSlot = tile.getStackInSlot(a);
-                if (theirSlot == null) {
-                    ItemStack copy = mySlot.copy();
-                    copy.stackSize = 1;
-                    tile.setInventorySlotContents(a, copy);
-                    this.decrStackSize(a, 1);
-                } else if (CustomToolHelper.areEqual(theirSlot, mySlot)) {
-                    if ((theirSlot.stackSize) < getMaxStackSizeForDistribute()) {
-                        theirSlot.stackSize++;
-                        this.decrStackSize(a, 1);
-                        tile.setInventorySlotContents(a, theirSlot);
-                    }
-                }
-            }
+        ItemStack carbon = getStackInSlot(0);
+        if (carbon != null && carbon.stackSize > 0 && tile.getStackInSlot(0) == null && isCarbon(carbon)) {
+            tile.setInventorySlotContents(0, decrStackSize(0, 1));
         }
-    }
 
-    private boolean canShare(ItemStack mySlot, int a) {
-        if (a == 1) return isInput(mySlot);
-        return isCarbon(mySlot);
+        ItemStack ore = getStackInSlot(1);
+        if (ore == null || ore.stackSize <= 0) return;
+        ItemStack below = tile.getStackInSlot(1);
+        if (below != null
+                && (!SafeStacks.sameKind(ore, below) || MFRecipes.find(MFRecipes.BLAST_FURNACE, below) != null))
+            return;
+
+        // Move one complete recipe, or finish a partial batch left in the lower chamber.
+        int present = below == null ? 0 : below.stackSize;
+        int limit = Math.min(tile.getInventoryStackLimit(), ore.getMaxStackSize());
+        if (present < 0 || present >= limit) return;
+        ItemStack batch = ore.copy();
+        batch.stackSize = present + Math.min(limit - present, ore.stackSize);
+        RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.BLAST_FURNACE, batch);
+        if (entry == null) return;
+        batch.stackSize = entry.getRecipe().getInput().getAmount();
+        int needed = batch.stackSize - present;
+        if (needed <= 0 || needed > ore.stackSize) return;
+        decrStackSize(1, needed);
+        tile.setInventorySlotContents(1, batch);
     }
 
     public void updateBuild() {
@@ -172,10 +187,6 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
 
     protected boolean isAir(int x, int y, int z) {
         return !worldObj.isBlockNormalCubeDefault(xCoord + x, yCoord + y, zCoord + z, false);
-    }
-
-    private int getMaxStackSizeForDistribute() {
-        return 1;
     }
 
     @Override
@@ -212,7 +223,7 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
         if (slot == 0) {
             return isCarbon(item);
         }
-        return isInput(item);
+        return slot == 1 && isInput(item);
     }
 
     @Override
@@ -222,7 +233,7 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
 
     @Override
     public boolean canInsertItem(int slot, ItemStack item, int side) {
-        return isItemValidForSlot(slot, item);
+        return side == 1 && isItemValidForSlot(slot, item);
     }
 
     @Override
@@ -253,12 +264,14 @@ public class TileEntityBlastFC extends TileEntityStation implements ISidedInvent
     public boolean shouldRemoveCarbon() {
         if (tempUses > 0) {
             --tempUses;
+            saveLater();
             MFLogUtil.logDebug("Decr Carbon Uses: " + tempUses);
             return false;
         } else {
             int carb = MineFantasyFuels.getCarbon(getStackInSlot(0)) - 1;
             if (carb > 0) {
                 tempUses = carb;
+                saveLater();
                 MFLogUtil.logDebug("Set Carbon Uses: " + tempUses);
             }
             return true;

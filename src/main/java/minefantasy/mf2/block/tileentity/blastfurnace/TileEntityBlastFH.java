@@ -1,7 +1,9 @@
 package minefantasy.mf2.block.tileentity.blastfurnace;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayer;
@@ -10,19 +12,16 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
 
-import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.MineFantasyFuels;
-import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
-import minefantasy.mf2.api.recipe.ProcessRecipe;
-import minefantasy.mf2.api.recipe.RecipeEntry;
+import minefantasy.mf2.api.recipe.RunningCraft;
 import minefantasy.mf2.block.refining.BlockBFH;
-import minefantasy.mf2.block.tileentity.InventorySlots;
+import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.block.tileentity.TileEntityCrucible;
 import minefantasy.mf2.config.ConfigHardcore;
 import minefantasy.mf2.entity.EntityFireBlast;
@@ -36,6 +35,8 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
     public int maxFuel;
     public float heat;
     public float progress;
+    /** One blast per cycle. Only chambers working that same recipe since the start share it. */
+    private final Map<Integer, RunningCraft> cycle = new HashMap<>();
 
     public static boolean isFuel(ItemStack item) {
         return getItemBurnTime(item) > 0;
@@ -57,8 +58,9 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
             --fuel;
         }
         // Fuel is lit and progress made only while a chamber has something to smelt; without either it starts over
-        boolean work = isBuilt && !worldObj.isRemote && hasWork();
-        if (!worldObj.isRemote && (!work || fuel <= 0 && !isFuel(items[0]))) {
+        boolean work = !worldObj.isRemote && isBuilt && (fuel > 0 || isFuel(items[0])) && prepareCycle();
+        if (!worldObj.isRemote && !work) {
+            cycle.clear();
             progress = 0;
         }
         if (work && smokeStorage < getMaxSmokeStorage()) {
@@ -66,8 +68,9 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
                 ++progress;
                 float maxProgress = getMaxProgress();
                 if (progress >= maxProgress) {
-                    progress -= maxProgress;
+                    progress = 0;
                     smeltItem();
+                    cycle.clear();
                 }
                 if (ticksExisted % 10 == 0) {
                     smokeStorage += 2;
@@ -75,13 +78,7 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
             } else if (!worldObj.isRemote) {
                 if (isFuel(items[0])) {
                     fuel = maxFuel = getItemBurnTime(items[0]);
-                    // A fuel in a container, as lava in a bucket, leaves it behind: back in the slot, or out if full
-                    ItemStack container = SafeStacks.containerOf(items[0]);
-                    decrStackSize(0, 1);
-                    if (container != null) {
-                        if (items[0] == null) items[0] = container;
-                        else InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, container);
-                    }
+                    spendFuel(0);
                 }
             }
         }
@@ -101,22 +98,43 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
         }
     }
 
-    /** Whether some chamber above has an input it would smelt, with carbon for it. */
-    private boolean hasWork() {
-        for (int y = 0; y < maxFurnaceHeight; y++) {
-            TileEntity tileEntity = worldObj.getTileEntity(xCoord, yCoord + y + 1, zCoord);
-            if (!(tileEntity instanceof TileEntityBlastFC) || tileEntity instanceof TileEntityBlastFH) {
-                return false;
-            }
-            TileEntityBlastFC shaft = (TileEntityBlastFC) tileEntity;
-            ItemStack input = shaft.getStackInSlot(1);
-            if (input != null && (shaft.tempUses > 0 || isCarbon(shaft.getStackInSlot(0)))
-                    && MFRecipes.find(MFRecipes.BLAST_FURNACE, input) != null
-                    && shaft.getIsBuilt()) {
-                return true;
+    /** A built chamber with enough input and carbon for this recipe. */
+    private CraftPlan ready(TileEntityBlastFC shaft) {
+        ItemStack input = shaft.getStackInSlot(1);
+        if (input == null || shaft.tempUses <= 0 && !isCarbon(shaft.getStackInSlot(0))) return null;
+        CraftPlan plan = shaft.smeltPlan(input);
+        return plan != null && shaft.getIsBuilt() ? plan : null;
+    }
+
+    private boolean prepareCycle() {
+        boolean start = cycle.isEmpty() || progress == 0;
+        if (start) {
+            cycle.clear();
+            progress = 0;
+        }
+        int height = 0;
+        for (int y = 1; y <= maxFurnaceHeight && yCoord + y < worldObj.getHeight(); y++) {
+            TileEntity tile = worldObj.getTileEntity(xCoord, yCoord + y, zCoord);
+            if (!(tile instanceof TileEntityBlastFC) || tile instanceof TileEntityBlastFH) break;
+            height = y;
+            if (!start && !cycle.containsKey(y)) continue;
+            CraftPlan plan = ready((TileEntityBlastFC) tile);
+            if (start && plan != null) {
+                RunningCraft craft = new RunningCraft();
+                craft.start(plan);
+                cycle.put(y, craft);
+            } else if (!start && !cycle.get(y).holds(plan)) {
+                cycle.remove(y);
+                saveLater();
             }
         }
-        return false;
+        final int top = height;
+        if (cycle.keySet().removeIf(y -> y > top)) saveLater();
+        if (!start && cycle.isEmpty()) {
+            progress = 0;
+            return prepareCycle();
+        }
+        return !cycle.isEmpty();
     }
 
     private float getMaxProgress() {
@@ -172,32 +190,28 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
 
     /** Puts a smelted result into the crucible below; what does not fit goes out into the world. */
     public void dropItem(ItemStack result) {
+        if (result == null || result.getItem() == null || result.stackSize <= 0 || worldObj.isRemote) return;
         TileEntityCrucible crucible = Tiles.get(worldObj, xCoord, yCoord - 1, zCoord, TileEntityCrucible.class);
         if (crucible != null) {
             int slot = crucible.getSizeInventory() - 1;
-            {
-                if (crucible.getStackInSlot(slot) == null) {
-                    crucible.setInventorySlotContents(slot, result);
-                    return;
-                } else if (CustomToolHelper.areEqual(crucible.getStackInSlot(slot), result)) {
-                    int freeSpace = crucible.getStackInSlot(slot).getMaxStackSize()
-                            - crucible.getStackInSlot(slot).stackSize;
-                    if (freeSpace >= result.stackSize) {
-                        crucible.getStackInSlot(slot).stackSize += result.stackSize;
-                        return;
-                    } else {
-                        crucible.getStackInSlot(slot).stackSize += freeSpace;
-                        result.stackSize -= freeSpace;
-                    }
-                }
+            ItemStack existing = crucible.getStackInSlot(slot);
+            int moved = Math
+                    .min(result.stackSize, SafeStacks.room(existing, result, crucible.getInventoryStackLimit()));
+            if (moved > 0) {
+                ItemStack merged = existing == null ? result.copy() : existing.copy();
+                merged.stackSize = moved + (existing == null ? 0 : existing.stackSize);
+                crucible.setInventorySlotContents(slot, merged);
+                if (moved == result.stackSize) return;
+                result = result.copy();
+                result.stackSize -= moved;
             }
         }
-        if (result.stackSize <= 0) return;
 
         // The input is already consumed at this point, so the leftover has to reach the world. Hardcore Ingots is a
         // reduction on top of that, not the only path that produces anything.
         if (keepsLeftover(rand)) {
-            Drops.spawn(worldObj, xCoord + 0.5, yCoord + 0.5, zCoord + 0.5, result, 0);
+            if (!Drops.trySpawn(worldObj, xCoord + 0.5, yCoord + 0.5, zCoord + 0.5, result.copy(), 0))
+                StationReturns.defer(this, result);
         }
     }
 
@@ -228,31 +242,16 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
     }
 
     private ItemStack getSmeltedResult(TileEntityBlastFC shaft, int y) {
-        if (shaft.getIsBuilt()) {
-            ItemStack input = shaft.getStackInSlot(1);
-            // Carbon is available when charges are left over, or when the slot holds a carbon item
-            if (shaft.tempUses <= 0 && !isCarbon(shaft.getStackInSlot(0))) {
-                return null;
-            }
-            RecipeEntry<ProcessRecipe> entry = input == null ? null : MFRecipes.find(MFRecipes.BLAST_FURNACE, input);
-            if (entry != null) {
-                ItemStack result = entry.getRecipe().getOutput();
-                CraftPlan plan = CraftPlan.builder(entry.getId(), MFRecipes.BLAST_FURNACE.published().getGeneration())
-                        .use(1, entry.getRecipe().getInput(), input).product(result).build();
-                List<ItemStack> spill = new ArrayList<>();
-                if (plan.apply(CraftInventory.of(shaft), spill)) {
-                    // Carbon keeps its own count of uses per item, so it is only spent once the input is
-                    if (shaft.shouldRemoveCarbon()) {
-                        shaft.decrStackSize(0, 1);
-                    }
-                    for (ItemStack returned : spill) {
-                        dropItem(returned);
-                    }
-                    return result;
-                }
-            }
-        }
-        return null;
+        RunningCraft craft = cycle.get(y);
+        if (craft == null) return null;
+        CraftPlan plan = ready(shaft);
+        if (!craft.holds(plan)) return null;
+        List<ItemStack> spill = new ArrayList<>();
+        if (!plan.apply(CraftInventory.of(shaft), spill)) return null;
+        if (shaft.shouldRemoveCarbon()) shaft.decrStackSize(0, 1);
+        // Only the metal goes to the crucible or through the Hardcore Ingots reduction.
+        for (ItemStack returned : spill) StationReturns.drop(this, returned);
+        return plan.getProduct();
     }
 
     @Override
@@ -271,6 +270,13 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
         super.writeToNBT(nbt);
 
         nbt.setFloat("progress", progress);
+        NBTTagCompound chambers = new NBTTagCompound();
+        cycle.forEach((height, craft) -> {
+            NBTTagCompound saved = new NBTTagCompound();
+            craft.write(saved);
+            chambers.setTag(height.toString(), saved);
+        });
+        nbt.setTag("BlastCycle", chambers);
         nbt.setInteger("fuel", fuel);
         nbt.setInteger("maxFuel", maxFuel);
     }
@@ -279,7 +285,17 @@ public class TileEntityBlastFH extends TileEntityBlastFC {
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
 
-        progress = nbt.getFloat("progress");
+        cycle.clear();
+        NBTTagCompound chambers = nbt.getCompoundTag("BlastCycle");
+        for (int y = 1; y <= maxFurnaceHeight; y++) {
+            String key = Integer.toString(y);
+            if (!chambers.hasKey(key)) continue;
+            RunningCraft craft = new RunningCraft();
+            craft.read(chambers.getCompoundTag(key));
+            if (craft.isRunning()) cycle.put(y, craft);
+        }
+        progress = cycle.isEmpty() ? 0 : nbt.getFloat("progress");
+        if (!Float.isFinite(progress) || progress < 0 || progress >= maxProgress) progress = 0;
         fuel = nbt.getInteger("fuel");
         maxFuel = nbt.getInteger("maxFuel");
     }

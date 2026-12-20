@@ -27,6 +27,7 @@ import minefantasy.mf2.api.cooking.CookRecipe;
 import minefantasy.mf2.api.crafting.GridRecipe;
 import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.crafting.MFRecipes;
+import minefantasy.mf2.api.crafting.MineFantasyFuels;
 import minefantasy.mf2.api.crafting.refine.BloomRecipe;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
@@ -42,6 +43,7 @@ import minefantasy.mf2.config.ConfigHardcore;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.gametest.Templates;
+import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.ToolListMF;
 
 /**
@@ -212,15 +214,18 @@ public class StationBreakTest {
                 helper.setBlock(1, 1, 1, BlockListMF.quern);
                 TileEntityQuern quern = helper.assertTileEntityPresent(TileEntityQuern.class, 1, 1, 1);
                 quern.setInventorySlotContents(0, new ItemStack(seed, 3));
-                quern.setInventorySlotContents(1, new ItemStack(pot, 4));
+                quern.setInventorySlotContents(1, new ItemStack(ComponentListMF.clay_pot, 4));
                 quern.onUse(holding(helper, null));
                 if (finished) {
                     assertTrue("the quern did not grind", quern.onRevolutionComplete());
                 }
                 breakAt(helper, 1, 1, 1);
                 Map<String, Integer> expected = finished
-                        ? items(new ItemStack(seed, 2), new ItemStack(pot, 3), new ItemStack(flour))
-                        : items(new ItemStack(seed, 3), new ItemStack(pot, 4));
+                        ? items(
+                                new ItemStack(seed, 2),
+                                new ItemStack(ComponentListMF.clay_pot, 3),
+                                new ItemStack(flour))
+                        : items(new ItemStack(seed, 3), new ItemStack(ComponentListMF.clay_pot, 4));
                 assertEquals(finished ? "after the work" : "during the work", expected, pickUp(helper));
             }
         } finally {
@@ -463,7 +468,53 @@ public class StationBreakTest {
         chamber.setInventorySlotContents(0, new ItemStack(carbon));
         chamber.setInventorySlotContents(1, new ItemStack(ore));
         heater.setInventorySlotContents(0, new ItemStack(Items.coal, 2));
+        // Start a real cycle on fuel already burning, leaving the coal in reserve.
+        heater.fuel = 100;
+        heater.updateEntity();
+        assertTrue("the chamber did not start", heater.progress > 0);
+        heater.progress = TileEntityBlastFH.maxProgress - 1;
         return heater;
+    }
+
+    @GameTest(timeoutTicks = 150)
+    public static void blastFuelWrapperRetriesOnServerTick(GameTestHelper helper) {
+        Stations.begin(helper);
+        MineFantasyFuels.Fuel wrapped = MineFantasyFuels.BLAST.addScript(new ItemStack(wrappedFuel), 200);
+        try {
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.BLAST_FURNACE,
+                            id("blast_furnace", "fuel_wrapper"),
+                            ProcessRecipe.of(Input.of(ore), new ItemStack(bar)),
+                            0));
+            TileEntityBlastFH heater = blastFurnace(helper);
+            heater.setInventorySlotContents(0, new ItemStack(wrappedFuel, 2));
+            heater.fuel = 0;
+            WorldProcessTest.RejectReturn watch = new WorldProcessTest.RejectReturn(heater);
+            try (Overrides ignored = new Overrides().listen(watch)) {
+                heater.updateEntity();
+                assertEquals(1, watch.attempts);
+                assertEquals(1, heater.getStackInSlot(0).stackSize);
+                assertTrue(heater.fuel > 0);
+                assertEquals(0, dropped(emptyJar));
+            }
+        } finally {
+            MineFantasyFuels.BLAST.removeScript(wrapped);
+            Stations.end();
+        }
+        TestPos low = helper.absolute(1, 1, 1);
+        AxisAlignedBB box = AxisAlignedBB
+                .getBoundingBox(low.x(), low.y(), low.z(), low.x() + 3, low.y() + 4, low.z() + 3);
+        helper.succeedWhen(() -> {
+            int jars = 0;
+            for (Object drop : helper.getWorld().getEntitiesWithinAABB(EntityItem.class, box)) {
+                ItemStack stack = ((EntityItem) drop).getEntityItem();
+                if (stack.getItem() == emptyJar) jars += stack.stackSize;
+            }
+            if (jars == 0) return false;
+            assertEquals(1, jars);
+            return true;
+        });
     }
 
     private static TileEntityCrucible catcher(GameTestHelper helper) {
@@ -489,7 +540,7 @@ public class StationBreakTest {
                         "the chamber drops its load",
                         items(new ItemStack(carbon), new ItemStack(ore)),
                         pickUp(helper));
-                call(heater, "smeltItem", new Class<?>[0]);
+                heater.updateEntity();
                 assertNull("a smelt without a chamber made something", catcher(helper).getStackInSlot(9));
                 assertEquals(items(), pickUp(helper));
                 breakAt(helper, 2, 2, 2);
@@ -499,7 +550,7 @@ public class StationBreakTest {
 
                 // After the work: the ore and a use of the carbon are spent, the bar sits in the crucible
                 heater = blastFurnace(helper);
-                call(heater, "smeltItem", new Class<?>[0]);
+                heater.updateEntity();
                 breakAt(helper, 2, 3, 2);
                 breakAt(helper, 2, 2, 2);
                 breakAt(helper, 2, 1, 2);
