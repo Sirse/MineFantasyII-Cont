@@ -2,17 +2,20 @@ package minefantasy.mf2.block.crafting;
 
 import net.minecraft.block.material.Material;
 import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.common.util.ForgeDirection;
 
 import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.PowerArmour;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.block.basic.BasicBlockMF;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CreativeTabMF;
+import minefantasy.mf2.mechanics.ProtectionHelper;
 import minefantasy.mf2.network.NetworkUtils;
 
 public class BlockFrame extends BasicBlockMF {
@@ -125,20 +128,30 @@ public class BlockFrame extends BasicBlockMF {
     }
 
     private boolean tryBuild(EntityPlayer player, World world, int x, int y, int z) {
-        if (PlayerModeHelper.isSpectator(player)) {
+        ItemStack tool = player.getHeldItem();
+        if (isCogworkHolder || player.worldObj != world
+                || PlayerModeHelper.isSpectator(player)
+                || tool == null
+                || tool.stackSize <= 0
+                || world.getBlock(x, y, z) != this
+                || !PowerArmour.isBasicStationFrame(world, x, y, z))
             return false;
-        }
-        if (PowerArmour.isBasicStationFrame(world, x, y, z)
-                && (player.capabilities.isCreativeMode || player.inventory.hasItem(ComponentListMF.cogwork_pulley))) {
-            if (!player.capabilities.isCreativeMode) {
-                player.inventory.consumeInventoryItem(ComponentListMF.cogwork_pulley);
-                NetworkUtils.afterBlockUse(player);
-            }
-            if (!world.isRemote) {
-                world.setBlock(x, y, z, BlockListMF.cogwork_builder, 0, 2);
-            }
-            return true;
-        }
-        return false;
+        ItemStack pulley = new ItemStack(ComponentListMF.cogwork_pulley);
+        if (!player.capabilities.isCreativeMode && !PlayerStorage.has(player, pulley)) return false;
+        if (world.isRemote) return true;
+        ItemStack before = tool.copy();
+        boolean built = ProtectionHelper.replaceBlock(
+                player,
+                world,
+                x,
+                y,
+                z,
+                BlockListMF.cogwork_builder,
+                0,
+                () -> player.getHeldItem() == tool && ItemStack.areItemStacksEqual(tool, before)
+                        && PowerArmour.isStationBlock(world, x, y, z)
+                        && (player.capabilities.isCreativeMode || PlayerStorage.consume(player, pulley)));
+        if (built) NetworkUtils.afterBlockUse(player);
+        return built;
     }
 }

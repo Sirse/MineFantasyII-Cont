@@ -5,7 +5,7 @@ import net.minecraft.item.ItemStack;
 
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.Drops;
-import minefantasy.mf2.api.helpers.PlayerModeHelper;
+import minefantasy.mf2.api.helpers.PlayerStorage;
 import minefantasy.mf2.api.helpers.PowerArmour;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.material.CustomMaterial;
@@ -18,11 +18,7 @@ final class CogworkService {
     private CogworkService() {}
 
     private static boolean canService(EntityCogwork cog, EntityPlayer user, ItemStack item) {
-        return !cog.worldObj.isRemote && !cog.isDead
-                && user.worldObj == cog.worldObj
-                && !PlayerModeHelper.isSpectator(user)
-                && item == user.getHeldItem()
-                && item.stackSize > 0;
+        return cog.isEntityAlive() && user.worldObj == cog.worldObj && Drops.canSpendHeld(user, item);
     }
 
     /** Fuels the suit from the held item, if it burns; whether it was fuel. */
@@ -36,6 +32,7 @@ final class CogworkService {
         float max = cog.getMaxFuel();
         float next = Math.min(max, fuel + Math.max(0F, fuelItem * ConfigArmour.cogworkFuelUnits));
         if (next > fuel) Drops.useFuel(user, item, () -> {
+            if (!canService(cog, user, item) || cog.getFuel() != fuel) return false;
             cog.setFuel(next);
             return true;
         });
@@ -58,24 +55,20 @@ final class CogworkService {
                 || item.getItemDamage() >= item.getMaxDamage()) {
             return false;
         }
-        cog.playSound("mob.horse.armor", 1.0F, 1.0F);
         int boltCount = cog.getBolts();
         if (boltCount < EntityCogwork.maxBolts) {
-            if (user.capabilities.isCreativeMode || user.inventory.consumeInventoryItem(ComponentListMF.bolt)) {
+            if (user.capabilities.isCreativeMode || PlayerStorage.consume(user, new ItemStack(ComponentListMF.bolt))) {
                 cog.setBolts(boltCount + 1);
+                cog.playSound("mob.horse.armor", 1.0F, 1.0F);
             }
             user.swingItem();
             return true;
         }
         float damagePercent = 1F - ((float) item.getItemDamage() / (float) item.getMaxDamage());
-        if (!user.capabilities.isCreativeMode) {
-            --item.stackSize;
-            if (item.stackSize <= 0) {
-                user.setCurrentItemOrArmor(0, null);
-            }
-        }
+        if (!user.capabilities.isCreativeMode && !Drops.spendHeld(user, item, 1)) return true;
         cog.setCustomMaterial(material.name);
         cog.setHealth(cog.getMaxHealth() * damagePercent);
+        cog.playSound("mob.horse.armor", 1.0F, 1.0F);
         user.swingItem();
         return true;
     }

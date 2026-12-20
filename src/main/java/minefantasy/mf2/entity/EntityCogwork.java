@@ -23,6 +23,7 @@ import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.api.armour.ArmourDesign;
 import minefantasy.mf2.api.armour.IPowerArmour;
 import minefantasy.mf2.api.helpers.*;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.config.ConfigArmour;
@@ -88,7 +89,7 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
     }
 
     public void setFuel(float level) {
-        this.dataWatcher.updateObject(13, level);
+        this.dataWatcher.updateObject(13, Float.isFinite(level) ? MathHelper.clamp_float(level, 0F, getMaxFuel()) : 0F);
     }
 
     public String getCustomMaterial() {
@@ -129,11 +130,9 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
         }
 
         float fuel = this.getFuel();
-        float maxfuel = this.getMaxFuel();
         if (isPowered()) {
             fuel -= getFuelDecay();
         }
-        fuel = MathHelper.clamp_float(fuel, 0F, maxfuel);
         setFuel(fuel);
 
         /*
@@ -322,7 +321,9 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
 
     @Override
     public boolean interactFirst(EntityPlayer user) {
-        if (user.isSwingInProgress) {
+        if (user.isSwingInProgress || !isEntityAlive()
+                || user.worldObj != worldObj
+                || PlayerModeHelper.isSpectator(user)) {
             return false;
         }
 
@@ -339,8 +340,8 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
                 return true;
             }
         }
-        if (user.ridingEntity == null) {
-            if (!this.allowEquipment(user)) {
+        if (riddenByEntity == null && user.ridingEntity == null) {
+            if (!this.allowEquipment(user) || worldObj.isRemote) {
                 return true;
             } else {
                 this.noMoveTime = 20;
@@ -354,7 +355,8 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
     }
 
     float getMaxFuel() {
-        return base_fuel_minutes * 1200F;
+        float capacity = base_fuel_minutes * 1200F;
+        return Float.isFinite(capacity) && capacity > 0 ? capacity : 0F;
     }
 
     private boolean allowEquipment(EntityLivingBase user) {
@@ -548,9 +550,8 @@ public class EntityCogwork extends EntityLivingBase implements IPowerArmour {
     @Override
     public void readEntityFromNBT(NBTTagCompound nbt) {
         super.readEntityFromNBT(nbt);
-        if (nbt.hasKey("Plating", 8) && nbt.getString("Plating").length() > 0) {
-            this.setCustomMaterial(nbt.getString("Plating"));
-        }
+        // Loading a bare frame must clear old plating without healing the saved entity.
+        this.dataWatcher.updateObject(12, nbt.getString("Plating"));
         this.setFuel(nbt.getFloat("Fuel"));
         setBolts(nbt.getInteger("Bolts"));
     }

@@ -84,11 +84,6 @@ public class PowerArmour {
     }
 
     public static boolean isShaft(World world, int x, int y, int z) {
-        for (int y2 = 0; y2 < 4; y2++) {
-            if (!(world.getBlock(x, y, z) instanceof BlockFrame)) {
-                return false;
-            }
-        }
-        return true;
+        return world.getBlock(x, y, z) instanceof BlockFrame;
     }
 }
