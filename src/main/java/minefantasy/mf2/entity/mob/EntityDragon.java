@@ -489,9 +489,7 @@ public class EntityDragon extends EntityFlyingMF
     /** Lets a dead target go, and with none looks for the nearest player it can hunt, then anything, now and then. */
     private void findTarget() {
         Entity target = targetedEntity;
-        // A target gone, in another world or past the hunt's range is let go, so another can be found
-        if (target != null && (!target.isEntityAlive() || target.worldObj != worldObj
-                || target.getDistanceSqToEntity(this) >= HUNT_RANGE * HUNT_RANGE)) {
+        if (target != null && (!isPrey(target) || target.getDistanceSqToEntity(this) >= HUNT_RANGE * HUNT_RANGE)) {
             targetedEntity = null;
         }
         // Looked for only now and then: the nearest player first, then anything it may hunt
@@ -658,13 +656,12 @@ public class EntityDragon extends EntityFlyingMF
         List list = worldObj.getEntitiesWithinAABB(
                 enClass,
                 AxisAlignedBB.getBoundingBox(posX, posY, posZ, posX + 1.0D, posY + 1.0D, posZ + 1.0D)
-                        .expand(getAggro(), getAggro(), getAggro()));
+                        .expand(HUNT_RANGE, HUNT_RANGE, HUNT_RANGE));
         // Walk the list instead of draining it: getEntitiesWithinAABB hands back an ArrayList, so removing the
         // head per rejected candidate shifted the backing array once for every element still behind it
-        double r = getAggro();
         for (int i = 0; i < list.size(); i++) {
             Entity target = (Entity) list.get(i);
-            if (canAttackEntity(target) && this.getDistanceToEntity(target) <= r) {
+            if (getDistanceSqToEntity(target) < HUNT_RANGE * HUNT_RANGE && canAttackEntity(target)) {
                 setTarget(target);
                 return;
             }
@@ -702,10 +699,6 @@ public class EntityDragon extends EntityFlyingMF
 
     Entity getTarget() {
         return targetedEntity;
-    }
-
-    private double getAggro() {
-        return 256D;
     }
 
     @Override

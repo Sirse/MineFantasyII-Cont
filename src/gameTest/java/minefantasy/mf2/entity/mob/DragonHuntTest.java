@@ -8,6 +8,7 @@ import java.util.Set;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.monster.EntityZombie;
+import net.minecraft.entity.passive.EntityMooshroom;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
@@ -31,6 +32,43 @@ import minefantasy.mf2.mechanics.EventManagerMF;
 public class DragonHuntTest {
 
     private DragonHuntTest() {}
+
+    @GameTest
+    public static void aDragonLetsGoWhenItsPreyTurnsCreative(GameTestHelper helper) {
+        Difficulty.hold(helper);
+        ground(helper);
+        TestPos at = helper.absolute(0, 50, 0);
+        EntityPlayerMP player = Players.connected(helper, "Hunted", null);
+        player.setPositionAndUpdate(at.x(), at.y(), at.z() + 16);
+        EntityDragon dragon = dragon(helper, player, at.x(), at.y(), at.z(), true);
+        dragon.updateEntityActionState();
+        assertTrue("lost survival player", dragon.getTarget() == player);
+        player.capabilities.isCreativeMode = true;
+        dragon.updateEntityActionState();
+        assertTrue("kept creative player", dragon.getTarget() != player);
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void aDragonOnlyPicksPreyWithinHuntRange(GameTestHelper helper) {
+        Difficulty.hold(helper);
+        ground(helper);
+        TestPos at = helper.absolute(0, 50, 0);
+        EntityMooshroom target = new EntityMooshroom(helper.getWorld());
+        target.setPosition(at.x(), at.y(), at.z());
+        assertTrue("missing prey", helper.getWorld().spawnEntityInWorld(target));
+        EntityDragon dragon = new EntityDragon(helper.getWorld());
+        dragon.setDragon(0);
+        breed(dragon, DragonBreath.fire);
+        dragon.setPosition(at.x() + 200, at.y(), at.z());
+        dragon.setEntityToAttack(target.getClass());
+        assertTrue("picked unreachable prey", dragon.getTarget() == null);
+        dragon.setTarget(null);
+        dragon.setPosition(at.x() + 16, at.y(), at.z());
+        dragon.setEntityToAttack(target.getClass());
+        assertTrue("ignored nearby prey", dragon.getTarget() == target);
+        helper.succeed();
+    }
 
     /** Ground for the prey, and loaded chunks well around: a creature only moves with every chunk near it loaded. */
     private static void ground(GameTestHelper helper) {
