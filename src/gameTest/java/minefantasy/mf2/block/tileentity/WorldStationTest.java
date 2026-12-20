@@ -94,6 +94,98 @@ public class WorldStationTest {
     }
 
     @GameTest
+    public static void anvilOnlyWearsTheHammerForServerWork(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityAnvilMF anvil = anvil(
+                    helper,
+                    oneCell(new ItemStack(junk), new ItemStack(bar)).time(100).build(),
+                    new ItemStack(junk));
+            ItemStack hammer = new ItemStack(ToolListMF.hammerStone);
+            FakePlayer smith = holding(helper, hammer);
+            net.minecraft.world.World world = helper.getWorld();
+            try (Overrides ignored = new Overrides().set(() -> world.isRemote, value -> world.isRemote = value, true)) {
+                anvil.tryCraft(smith, true);
+            }
+            assertEquals(0, hammer.getItemDamage());
+            int output = anvil.getSizeInventory() - 1;
+            anvil.setInventorySlotContents(output, new ItemStack(seed));
+            anvil.tryCraft(smith, true);
+            assertEquals(0, hammer.getItemDamage());
+            assertEquals(0F, anvil.progress, 0F);
+            anvil.setInventorySlotContents(output, null);
+            anvil.tryCraft(smith, false);
+            assertEquals(1, hammer.getItemDamage());
+            assertTrue(anvil.progress > 0);
+            anvil.setInventorySlotContents(0, new ItemStack(seed));
+            anvil.tryCraft(smith, false);
+            assertEquals(1, hammer.getItemDamage());
+            assertEquals(0F, anvil.progress, 0F);
+            assertEquals(0F, anvil.qualityBalance, 0F);
+            assertFalse(anvil.hasProject());
+            assertSame(seed, anvil.getStackInSlot(0).getItem());
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void upsettingTheWorkSavesAndOnlyRuinsOnePiece(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityAnvilMF anvil = anvil(
+                    helper,
+                    oneCell(new ItemStack(junk), new ItemStack(bar)).time(100).build(),
+                    new ItemStack(junk, 2));
+            FakePlayer smith = holding(helper, new ItemStack(ToolListMF.hammerStone));
+            anvil.progress = 15F;
+            net.minecraft.world.chunk.Chunk chunk = helper.getWorld()
+                    .getChunkFromBlockCoords(anvil.xCoord, anvil.zCoord);
+            chunk.isModified = false;
+            anvil.upset(smith);
+            assertTrue(chunk.isModified);
+            assertEquals(5F, anvil.progress, 0F);
+            assertEquals(2, anvil.getStackInSlot(0).stackSize);
+            anvil.upset(smith);
+            anvil.upset(smith);
+            assertEquals(0F, anvil.progress, 0F);
+            assertEquals(1, anvil.getStackInSlot(0).stackSize);
+            assertNull(anvil.getStackInSlot(anvil.getSizeInventory() - 1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void anvilRechecksAnUnmatchedGridAfterReload(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            TileEntityAnvilMF anvil = anvil(
+                    helper,
+                    oneCell(new ItemStack(junk), new ItemStack(bar)).build(),
+                    new ItemStack(junk));
+            anvil.setInventorySlotContents(0, new ItemStack(seed));
+            anvil.updateEntity();
+            assertFalse(anvil.hasProject());
+            reload(
+                    tx -> tx.add(
+                            MFRecipes.ANVIL,
+                            id("anvil", "replacement"),
+                            oneCell(new ItemStack(seed), new ItemStack(bar)).build(),
+                            0));
+            anvil.updateEntity();
+            assertTrue(anvil.hasProject());
+            assertEquals(0F, anvil.progress, 0F);
+            assertSame(bar, forge(anvil, holding(helper, new ItemStack(ToolListMF.hammerStone))).getItem());
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void anvilWithoutAHammerDoesNotWork(GameTestHelper helper) throws Exception {
         Stations.begin(helper);
         try {

@@ -154,12 +154,9 @@ public abstract class TileEntityGridBench extends TileEntityStation
         boolean accepted = acceptsTool(type);
         if (accepted) {
             if ((previous == null || previous.sameAs(project)) && requirementProblem(user) == null) {
-                float efficiency = ToolHelper.getCrafterEfficiency(user.getHeldItem());
-                if (ToolHelper.isCraftingTool(type) && type.equalsIgnoreCase(toolTypeRequired)) {
-                    ToolHelper.wearCrafterTool(user);
-                }
+                boolean wear = ToolHelper.isCraftingTool(type) && type.equalsIgnoreCase(toolTypeRequired);
+                progress += GridProject.toolHit(user, 1F, wear);
                 Sounds.at(this, getUseSound(), 1F, 1F);
-                progress += GridProject.hit(user, efficiency);
                 saveLater();
                 if (progress >= progressMax) {
                     craftItem(user);
@@ -260,13 +257,7 @@ public abstract class TileEntityGridBench extends TileEntityStation
                 returns + 1,
                 returns + 2,
                 returns + 3);
-        GridProject.addGrid(plan, this, OUTPUT_SLOT, match == null ? null : match.getAmounts(), false);
-        if (match == null) {
-            GridProject.requireRepair(plan, ToolHelper.HANDS);
-        } else {
-            GridProject.require(plan, match);
-        }
-        return plan.product(recipe).build();
+        return GridProject.build(plan, this, GridRecipe.Grid.BENCH, match, recipe);
     }
 
     /** Shows the project on the station: the HUD and the work checks read these. */

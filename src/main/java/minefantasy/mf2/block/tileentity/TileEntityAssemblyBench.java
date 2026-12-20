@@ -77,8 +77,7 @@ public abstract class TileEntityAssemblyBench extends TileEntityStation implemen
 
         float work = maxProgress;
         if (!press) {
-            work = progress + GridProject.hit(user, ToolHelper.getCrafterEfficiency(user.getHeldItem()));
-            ToolHelper.wearCrafterTool(user);
+            work = progress + GridProject.toolHit(user, 1F, true);
             worldObj.playSoundEffect(xCoord + 0.5, yCoord, zCoord + 0.5, "minefantasy2:block.twistbolt", 0.25F, 1.0F);
         }
         saveLater();

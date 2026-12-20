@@ -68,6 +68,7 @@ public class ResearchTest {
         for (int hit = 0; hit < 20 && anvil.getStackInSlot(output) == null; hit++) {
             anvil.tryCraft(player, hit % 2 == 0);
         }
+        if (!knows) assertEquals("a locked recipe wore the hammer", 0, player.getHeldItem().getItemDamage());
         return anvil.getStackInSlot(output);
     }
 

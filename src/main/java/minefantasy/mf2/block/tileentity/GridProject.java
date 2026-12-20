@@ -14,6 +14,7 @@ import minefantasy.mf2.api.crafting.MFRecipeKeys;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
 import minefantasy.mf2.api.helpers.SafeStacks;
+import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.rpg.Skill;
@@ -22,6 +23,25 @@ import minefantasy.mf2.api.rpg.Skill;
 final class GridProject {
 
     private GridProject() {}
+
+    /** Only after accepting a server hit. The final use still gets the tool's efficiency. */
+    static float toolHit(EntityPlayer player, float multiplier, boolean wear) {
+        float work = hit(player, ToolHelper.getCrafterEfficiency(player.getHeldItem()) * multiplier);
+        if (wear) ToolHelper.wearCrafterTool(player);
+        return work;
+    }
+
+    /** Bind the same matched amounts and requirements to both payment and progress. */
+    static CraftPlan build(CraftPlan.Builder plan, IInventory inventory, GridRecipe.Grid grid, GridRecipe.Match match,
+            ItemStack result) {
+        addGrid(plan, inventory, grid.width * grid.height, match == null ? null : match.getAmounts(), grid.heat);
+        if (match == null) {
+            requireRepair(plan, grid == GridRecipe.Grid.ANVIL ? "hammer" : ToolHelper.HANDS);
+        } else {
+            require(plan, match);
+        }
+        return plan.product(result).build();
+    }
 
     /** A late swing slows a hit but never undoes work. */
     static float hit(EntityPlayer player, float efficiency) {
@@ -118,7 +138,7 @@ final class GridProject {
     /**
      * The requirements of a matched craft: the match's worked-out time, tiers and research, the recipe's tool and heat.
      */
-    static CraftPlan.Builder require(CraftPlan.Builder plan, GridRecipe.Match match) {
+    private static CraftPlan.Builder require(CraftPlan.Builder plan, GridRecipe.Match match) {
         GridRecipe recipe = match.getRecipe();
         return require(
                 plan,
@@ -134,7 +154,7 @@ final class GridProject {
      * A repair has no recipe; it takes the defaults the managers always started from: 200 ticks with the station's tool
      * and no tiers.
      */
-    static CraftPlan.Builder requireRepair(CraftPlan.Builder plan, String tool) {
+    private static CraftPlan.Builder requireRepair(CraftPlan.Builder plan, String tool) {
         return require(plan, 200, tool, 0, 0, "", false);
     }
 

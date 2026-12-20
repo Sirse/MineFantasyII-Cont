@@ -20,6 +20,7 @@ import minefantasy.mf2.api.crafting.anvil.CraftingManagerAnvil;
 import minefantasy.mf2.api.crafting.exotic.SpecialForging;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
@@ -54,14 +55,10 @@ public class TileEntityAnvilMF extends TileEntityStation
     private boolean outputHot = false;
     private Skill skillUsed;
     private boolean resetRecipe = false;
-    private boolean craftingDataDirty = true;
-    /** Saved progress outlives the derived recipe cache, so rebuild it before the first canCraft check. */
-    private boolean needsRecipeRestore;
+    private boolean craftingDataDirty;
     private boolean isFakeAnvil = false;
     ItemStack recipe;
-    private GridRecipe activeRecipe;
-    /** The id of the recipe the grid holds, as the lookup found it. */
-    private RecipeId activeId;
+    private long checkedGeneration;
     /** The craft the grid holds, worked out in full; the HUD, the save and finishing all read it. */
     CraftPlan project;
     /** The project the progress belongs to, kept across saves, and what watchers last got. */
@@ -77,7 +74,7 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public TileEntityAnvilMF(int tier, String name) {
-        inventory = new ItemStack[25];
+        inventory = new ItemStack[GridRecipe.Grid.ANVIL.width * GridRecipe.Grid.ANVIL.height + 1];
         this.tier = tier;
         texName = name;
         setContainer(new ContainerAnvilMF(this));
@@ -96,7 +93,10 @@ public class TileEntityAnvilMF extends TileEntityStation
         inventory = InventorySlots.read(nbt, "Items", inventory.length);
         progress = nbt.getFloat("Progress");
         progressMax = nbt.getFloat("ProgressMax");
-        needsRecipeRestore = progressMax > 0;
+        recipe = null;
+        project = null;
+        resetRecipe = false;
+        craftingDataDirty = true;
         toolTypeRequired = nbt.getString("toolTypeRequired");
         researchRequired = nbt.getString("researchRequired");
         texName = nbt.getString("TextureName");
@@ -104,6 +104,15 @@ public class TileEntityAnvilMF extends TileEntityStation
         qualityBalance = nbt.getFloat("Quality");
         leftHit = nbt.getFloat("leftHit");
         rightHit = nbt.getFloat("rightHit");
+        if (!Float.isFinite(progress) || progress < 0
+                || !Float.isFinite(progressMax)
+                || progressMax <= 0
+                || !Float.isFinite(qualityBalance)
+                || Math.abs(qualityBalance) >= 1F) {
+            progress = progressMax = qualityBalance = 0;
+        }
+        if (!Float.isFinite(leftHit) || leftHit < 0) leftHit = 0;
+        if (!Float.isFinite(rightHit) || rightHit < 0) rightHit = 0;
     }
 
     @Override
@@ -138,33 +147,26 @@ public class TileEntityAnvilMF extends TileEntityStation
         }
         super.updateEntity();
         if (!worldObj.isRemote) {
-            if (needsRecipeRestore) {
-                needsRecipeRestore = false;
-                if (!isFakeAnvil) {
-                    updateCraftingData();
-                    craftingDataDirty = false;
-                }
+            if (!isFakeAnvil) {
+                long generation = MFRecipes.ANVIL.published().getGeneration();
+                if (craftingDataDirty || (checkedGeneration != generation && hasInputs())) updateCraftingData();
+                checkedGeneration = generation;
             }
-            if (!isFakeAnvil && craftingDataDirty && ticksExisted % 20 == 0) {
-                updateCraftingData();
-                craftingDataDirty = false;
-            }
-            if (!canCraft() && ticksExisted > 1) {
-                if (progress != 0 || progressMax != 0) saveLater();
-                progress = progressMax = 0;
-                this.recipe = null;
-            }
-        }
-        if (!worldObj.isRemote) {
             updateThreshold();
         }
         resetRecipe = false;
     }
 
+    private boolean hasInputs() {
+        for (int i = 0; i < inventory.length - 1; i++) {
+            if (inventory[i] != null) return true;
+        }
+        return false;
+    }
+
     public void onInventoryChanged() {
         if (!resetRecipe) {
             updateCraftingData();
-            craftingDataDirty = false;
             resetRecipe = true;
         } else {
             craftingDataDirty = true;
@@ -172,15 +174,17 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public boolean tryCraft(EntityPlayer user, boolean rightClick) {
-        if (user == null) return false;
+        if (user == null || PlayerModeHelper.isSpectator(user)) return false;
 
         String toolType = ToolHelper.getCrafterTool(user.getHeldItem());
-        if (toolType.equalsIgnoreCase("hammer") || toolType.equalsIgnoreCase("hvyHammer")) {
-            ToolHelper.wearCrafterTool(user);
-            if (worldObj.isRemote) return true;
-
+        boolean hammer = "hammer".equalsIgnoreCase(toolType) || "hvyHammer".equalsIgnoreCase(toolType);
+        if (worldObj.isRemote) return hammer;
+        CraftPlan previous = project;
+        refreshProject();
+        if (hammer) {
             Requirements.Verdict verdict = verdict(user);
-            if (verdict != null && verdict.allows() && canCraft()) {
+            if ((previous == null || previous.sameAs(project)) && verdict != null && verdict.allows() && canCraft()) {
+                float work = GridProject.toolHit(user, rightClick ? 0.75F : 1F, true);
                 saveLater();
                 float mod = 1.0F;
                 if (verdict.isToolWeak()) {
@@ -202,29 +206,28 @@ public class TileEntityAnvilMF extends TileEntityStation
                 }
 
                 Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, rightClick ? 1.2F : 1.0F);
-                float efficiency = ToolHelper.getCrafterEfficiency(user.getHeldItem()) * (rightClick ? 0.75F : 1.0F);
-
-                progress += GridProject.hit(user, efficiency);
+                progress += work;
                 if (progress >= progressMax) {
                     craftItem(user);
                 }
             } else {
                 Sounds.at(this, "minefantasy2:block.anvilfail", 0.25F, 1.0F);
             }
-            updateCraftingData();
-
-            return true;
         }
-        updateCraftingData();
-        return false;
+        syncData();
+        return hammer;
+    }
+
+    private void resetWork() {
+        progress = qualityBalance = 0;
+        reassignHitValues();
+        saveLater();
     }
 
     private void ruinCraft() {
-        if (!worldObj.isRemote) {
-            payGrid();
-            reassignHitValues();
-            progress = progressMax = qualityBalance = 0;
-        }
+        boolean paid = payGrid();
+        resetWork();
+        if (!paid) return;
         worldObj.playSoundEffect(xCoord + 0.5, yCoord + 0.8, zCoord + 0.5, "random.break", 1.0F, 0.8F);
     }
 
@@ -234,7 +237,7 @@ public class TileEntityAnvilMF extends TileEntityStation
 
     void craftItem(EntityPlayer lastHit) {
         if (!GridProject.stillMakes(this)) {
-            progress = 0;
+            resetWork();
             return;
         }
         if (this.canCraft()) {
@@ -263,10 +266,8 @@ public class TileEntityAnvilMF extends TileEntityStation
                 }
             }
         }
-        onInventoryChanged();
-        progress = 0;
-        reassignHitValues();
-        qualityBalance = 0;
+        resetWork();
+        updateCraftingData();
     }
 
     private void placeResult(ItemStack result) {
@@ -403,25 +404,22 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     /** Works out the project for the grid as it is now; null when it makes nothing. */
-    private CraftPlan buildProject(GridRecipe.Match match) {
+    private CraftPlan buildProject(GridRecipe.Match match, RecipeId id) {
         if (recipe == null) {
             return null;
         }
-        RecipeId id = activeRecipe == null ? REPAIR : activeId;
-        CraftPlan.Builder plan = CraftPlan
-                .builder(id == null ? REPAIR : id, MFRecipes.ANVIL.published().getGeneration(), getSizeInventory() - 1);
-        GridProject.addGrid(plan, this, getSizeInventory() - 1, match == null ? null : match.getAmounts(), true);
-        if (match == null) {
-            GridProject.requireRepair(plan, "hammer");
-        } else {
-            GridProject.require(plan, match);
-        }
-        return plan.product(recipe).build();
+        CraftPlan.Builder plan = CraftPlan.builder(id == null ? REPAIR : id, checkedGeneration, getSizeInventory() - 1);
+        return GridProject.build(plan, this, GridRecipe.Grid.ANVIL, match, recipe);
     }
 
     /** Shows the project on the station: the HUD and the hit checks read these. */
     private void show(CraftPlan plan) {
         if (plan == null) {
+            progressMax = 0;
+            toolTypeRequired = "hammer";
+            hammerTierRequired = anvilTierRequired = 0;
+            researchRequired = "";
+            outputHot = false;
             return;
         }
         progressMax = plan.require(MFRecipeKeys.TIME, 0F);
@@ -488,33 +486,33 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public void updateCraftingData() {
-        if (!worldObj.isRemote) {
-            if (craftMatrix != null) {
-                for (int a = 0; a < getSizeInventory() - 1; a++) {
-                    craftMatrix.setInventorySlotContents(a, inventory[a]);
-                }
-            }
-            ItemStack repair = findRepair();
-            GridRecipe.Found found = repair != null || craftMatrix == null ? null
-                    : CraftingManagerAnvil.getInstance().find(craftMatrix);
-            GridRecipe.Match match = found == null ? null : found.getMatch();
-            activeRecipe = match == null ? null : match.getRecipe();
-            activeId = found == null ? null : found.getId();
-            skillUsed = activeRecipe == null ? null : activeRecipe.getSkill();
-            recipe = repair != null ? repair : match == null ? null : match.getResult();
-            project = buildProject(match);
-            show(project);
+        if (worldObj.isRemote) return;
+        refreshProject();
+        syncData();
+    }
 
-            // Progress belongs to one project: another recipe, material, requirement or input starts over
-            boolean carriesOn = craft.follow(project);
-            if (progress > 0 && (!canCraft() || !carriesOn)) {
-                saveLater();
-                progress = 0;
-                reassignHitValues();
-                qualityBalance = 0;
+    private void refreshProject() {
+        craftingDataDirty = false;
+        checkedGeneration = MFRecipes.ANVIL.published().getGeneration();
+        if (craftMatrix != null) {
+            for (int a = 0; a < getSizeInventory() - 1; a++) {
+                craftMatrix.setInventorySlotContents(a, inventory[a]);
             }
-            if (progress > progressMax) progress = progressMax - 1;
-            syncData();
+        }
+        ItemStack repair = findRepair();
+        GridRecipe.Found found = repair != null || craftMatrix == null ? null
+                : CraftingManagerAnvil.getInstance().find(craftMatrix);
+        GridRecipe.Match match = found == null ? null : found.getMatch();
+        GridRecipe activeRecipe = match == null ? null : match.getRecipe();
+        skillUsed = activeRecipe == null ? null : activeRecipe.getSkill();
+        recipe = repair != null ? repair : match == null ? null : match.getResult();
+        project = buildProject(match, found == null ? null : found.getId());
+        show(project);
+
+        // Progress belongs to one project: another recipe, material, requirement or input starts over
+        boolean carriesOn = craft.follow(project);
+        if ((progress > 0 || qualityBalance != 0) && (!canCraft() || !carriesOn)) {
+            resetWork();
         }
     }
 
@@ -568,7 +566,7 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public boolean shouldRenderCraftMetre() {
-        return recipe != null;
+        return hasProject();
     }
 
     public int getProgressBar(int i) {
@@ -618,15 +616,15 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public void upset(EntityPlayer user) {
-        if (this.progress > 0 && this.progressMax > 0) {
+        if (worldObj.isRemote || user == null || PlayerModeHelper.isSpectator(user) || progress <= 0) return;
+        refreshProject();
+        if (progress > 0 && canCraft()) {
             Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, 0.75F);
-            if (!worldObj.isRemote) {
-                progress -= (progressMax / 10F);
-                if (progress < 0) {
-                    ruinCraft();
-                }
-            }
+            progress -= progressMax / 10F;
+            saveLater();
+            if (progress < 0) ruinCraft();
         }
+        syncData();
     }
 
     private void reassignHitValues() {

@@ -18,6 +18,7 @@ import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.heating.TongsHelper;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.block.basic.BlockStation;
 import minefantasy.mf2.block.tileentity.TileEntityAnvilMF;
 import minefantasy.mf2.item.list.CreativeTabMF;
@@ -69,6 +70,7 @@ public class BlockAnvilMF extends BlockStation<TileEntityAnvilMF> {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
+        if (PlayerModeHelper.isSpectator(user)) return false;
         ItemStack held = user.getHeldItem();
         TileEntityAnvilMF tile = getTile(world, x, y, z);
         if (tile != null) {
@@ -77,7 +79,7 @@ public class BlockAnvilMF extends BlockStation<TileEntityAnvilMF> {
                     && TongsHelper.transfer(user, tile, tile.getSizeInventory() - 1, tile.getSizeInventory() - 1)) {
                 return true;
             }
-            if (side != 1 || !tile.tryCraft(user, true) && !world.isRemote) {
+            if ((side != 1 || !tile.tryCraft(user, true)) && !world.isRemote) {
                 user.openGui(MineFantasyII.instance, 0, world, x, y, z);
             }
         }
