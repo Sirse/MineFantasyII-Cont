@@ -21,6 +21,7 @@ import minefantasy.mf2.api.crafting.MineFantasyFuels;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.Drops;
 import minefantasy.mf2.api.helpers.Functions;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Tiles;
 import minefantasy.mf2.api.rpg.RPGElements;
@@ -29,7 +30,7 @@ import minefantasy.mf2.item.food.FoodListMF;
 
 public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, IHeatSource {
 
-    private final int maxFuel = 12000; // 10 minutes
+    private static final int MAX_FUEL = 12000; // 10 minutes
     public int fuel = 0;
     private float charcoal = 0;
     private int ticksExisted;
@@ -37,6 +38,7 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
 
     /** How many ticks this burns here: its firepit fuel, scaled by the wood of a material plank or pane. */
     public static int getItemBurnTime(ItemStack input) {
+        if (input == null || input.getItem() == null || input.stackSize <= 0) return 0;
         int ticks = MineFantasyFuels.FIREPIT.get(input);
         return ticks <= 0 ? 0 : (int) (ticks * CustomToolHelper.getBurnModifier(input));
     }
@@ -68,16 +70,12 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
                 setLit(false);
             }
         } else if (fuel > 0 && ticksExisted % 10 == 0) {
-            tryLight();
+            if (nearFire()) tryIgnite();
         }
     }
 
     private boolean isWet() {
-        if (isWater(-1, 0, 0) || isWater(1, 0, 0) || isWater(0, 0, -1) || isWater(0, 0, 1) || isWater(0, 1, 0)) {
-            return true;
-        }
-
-        return worldObj.canLightningStrikeAt(xCoord, yCoord + 1, zCoord);
+        return beside(Material.water) || worldObj.canLightningStrikeAt(xCoord, yCoord + 1, zCoord);
     }
 
     public int getCharcoalDrop() {
@@ -93,34 +91,49 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     }
 
     public void setLit(boolean lit) {
-        if (worldObj != null) {
-            worldObj.setBlockMetadataWithNotify(xCoord, yCoord, zCoord, lit ? 1 : 0, 2);
-            sendState(true);
-        }
+        if (worldObj == null || worldObj.isRemote) return;
         ticksExisted = 0;
+        worldObj.setBlockMetadataWithNotify(xCoord, yCoord, zCoord, lit ? 1 : 0, 2);
+        sendState(true);
     }
 
-    private void tryLight() {
-        if (isFire(-1, 0, 0) || isFire(1, 0, 0)
-                || isFire(0, 0, -1)
-                || isFire(0, 0, 1)
-                || isFire(0, -1, 0)
-                || isFire(0, 1, 0)) {
-            setLit(true);
-        }
+    /** Automatic and hand ignition must both survive the same conditions as a burning pit. */
+    public boolean tryIgnite() {
+        if (worldObj == null || worldObj.isRemote || fuel <= 0 || isLit() || isWet()) return false;
+        setLit(true);
+        return isBurning();
     }
 
-    private boolean isFire(int x, int y, int z) {
-        return worldObj.getBlock(xCoord + x, yCoord + y, zCoord + z).getMaterial() == Material.fire;
+    private boolean nearFire() {
+        return beside(Material.fire) || touches(Material.fire, 0, -1, 0);
     }
 
-    private boolean isWater(int x, int y, int z) {
-        return worldObj.getBlock(xCoord + x, yCoord + y, zCoord + z).getMaterial() == Material.water;
+    private boolean beside(Material material) {
+        return touches(material, -1, 0, 0) || touches(material, 1, 0, 0)
+                || touches(material, 0, 0, -1)
+                || touches(material, 0, 0, 1)
+                || touches(material, 0, 1, 0);
+    }
+
+    private boolean touches(Material material, int dx, int dy, int dz) {
+        int x = xCoord + dx, y = yCoord + dy, z = zCoord + dz;
+        return worldObj.blockExists(x, y, z) && worldObj.getBlock(x, y, z).getMaterial() == material;
+    }
+
+    private boolean holds(EntityPlayer player, ItemStack stack) {
+        return player != null && player.worldObj == worldObj
+                && !PlayerModeHelper.isSpectator(player)
+                && stack != null
+                && stack.getItem() != null
+                && stack == player.getHeldItem()
+                && stack.stackSize > 0
+                && stack.stackSize <= stack.getMaxStackSize();
     }
 
     public boolean fuelFrom(EntityPlayer player, ItemStack input) {
+        if (!holds(player, input)) return false;
         int amount = getItemBurnTime(input);
-        if (amount <= 0 || fuel >= maxFuel) return false;
+        if (amount <= 0 || fuel >= MAX_FUEL) return false;
         return worldObj.isRemote || Drops.useFuel(player, input, () -> addFuel(amount));
     }
 
@@ -129,12 +142,9 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     }
 
     private boolean addFuel(int amount) {
-        if (amount > 0 && fuel < maxFuel) {
+        if (amount > 0 && fuel < MAX_FUEL) {
             if (worldObj.isRemote) return true;
-            fuel += amount;
-            if (fuel > maxFuel) {
-                fuel = maxFuel;
-            }
+            fuel += Math.min(amount, MAX_FUEL - fuel);
             markDirty();
             sendState(true);
             return true;
@@ -153,9 +163,10 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     @Override
     public void readFromNBT(NBTTagCompound nbt) {
         super.readFromNBT(nbt);
-        fuel = nbt.getInteger("fuel");
+        show(nbt);
         ticksExisted = nbt.getInteger("ticksExisted");
         charcoal = nbt.getFloat("charcoal");
+        if (!Float.isFinite(charcoal) || charcoal < 0) charcoal = 0;
     }
 
     /** The fuel left; the client counts it down itself while the pit burns. */
@@ -168,7 +179,7 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
 
     @Override
     public void show(NBTTagCompound state) {
-        fuel = state.getInteger("fuel");
+        fuel = Math.max(0, Math.min(MAX_FUEL, state.getInteger("fuel")));
     }
 
     @Override
@@ -193,7 +204,7 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     @Override
     @SideOnly(Side.CLIENT)
     public int getMetreScale(int width) {
-        return this.fuel * width / (maxFuel);
+        return this.fuel * width / (MAX_FUEL);
     }
 
     @Override
@@ -233,52 +244,40 @@ public class TileEntityFirepit extends TileEntityShown implements IBasicMetre, I
     }
 
     public boolean tryCook(EntityPlayer player, ItemStack held) {
-        if (held == null || player.getHeldItem() != held
-                || !isBurning()
-                || held.stackSize <= 0
-                || held.stackSize > held.getMaxStackSize())
-            return false;
-        if (held.getItem() instanceof ItemFood) {
-            player.swingItem();
-            if (worldObj.isRemote) {
-                return false;
-            }
-            ItemStack result = FurnaceRecipes.smelting().getSmeltingResult(held);
-            if (result != null) {
-                if (rand.nextInt(10) != 0) {
-                    return false;
-                }
-                float chance = 75F;
-                if (RPGElements.isSystemActive) {
-                    int skill = RPGElements.getLevel(player, SkillList.provisioning);
-                    chance += (int) ((float) skill / 4);
-                }
-                boolean success = (rand.nextFloat() * 100) < chance;
-                ItemStack creation = success ? result.copy() : new ItemStack(FoodListMF.burnt_food);
-                if (creation.stackSize <= 0 || creation.stackSize > SafeStacks.room(null, creation, 64)) return false;
-                boolean spend = !player.capabilities.isCreativeMode;
-                ItemStack before = held.copy();
-                ItemStack container = spend ? SafeStacks.containerOf(held) : null;
-                boolean last = spend && held.stackSize == 1;
-                int wrapperSlot = -1;
-                if (!last && container != null) {
-                    wrapperSlot = Drops.roomFor(player, container, -1);
-                    if (wrapperSlot < 0) return false;
-                }
-                int mealSlot = last && container == null ? player.inventory.currentItem
-                        : Drops.roomFor(player, creation, wrapperSlot);
-                if (mealSlot < 0 || player.getHeldItem() != held
-                        || !ItemStack.areItemStacksEqual(before, held)
-                        || !isBurning())
-                    return false;
-                if (spend && --held.stackSize == 0) player.setCurrentItemOrArmor(0, container);
-                if (wrapperSlot >= 0) Drops.dropOrRestore(player, container, wrapperSlot);
-                Drops.dropOrRestore(player, creation, mealSlot);
-                SkillList.provisioning.addXP(player, success ? 2 : 1);
-                return true;
-            }
+        if (!holds(player, held) || !(held.getItem() instanceof ItemFood) || !isBurning()) return false;
+        player.swingItem();
+        if (worldObj.isRemote) return false;
+        ItemStack result = FurnaceRecipes.smelting().getSmeltingResult(held);
+        if (result == null || result.getItem() == null || rand.nextInt(10) != 0) return false;
+
+        int skill = RPGElements.isSystemActive ? RPGElements.getLevel(player, SkillList.provisioning) : 0;
+        boolean success = rand.nextFloat() * 100 < 75 + skill / 4;
+        ItemStack meal = success ? result.copy() : new ItemStack(FoodListMF.burnt_food);
+        if (!serve(player, held, meal)) return false;
+        SkillList.provisioning.addXP(player, success ? 2 : 1);
+        return true;
+    }
+
+    /** Reserve both fallback slots before spending the food. Either drop can be canceled independently. */
+    private boolean serve(EntityPlayer player, ItemStack held, ItemStack meal) {
+        if (meal.stackSize <= 0 || meal.stackSize > SafeStacks.room(null, meal, 64)) return false;
+        boolean spend = !player.capabilities.isCreativeMode;
+        ItemStack before = held.copy();
+        ItemStack container = spend ? SafeStacks.containerOf(held) : null;
+        boolean last = spend && held.stackSize == 1;
+        int wrapperSlot = -1;
+        if (!last && container != null) {
+            wrapperSlot = Drops.roomFor(player, container, -1);
+            if (wrapperSlot < 0) return false;
         }
-        return false;
+        int mealSlot = last && container == null ? player.inventory.currentItem
+                : Drops.roomFor(player, meal, wrapperSlot);
+        if (mealSlot < 0 || !holds(player, held) || !ItemStack.areItemStacksEqual(before, held) || !isBurning())
+            return false;
+        if (spend && --held.stackSize == 0) player.setCurrentItemOrArmor(0, container);
+        if (wrapperSlot >= 0) Drops.dropOrRestore(player, container, wrapperSlot);
+        Drops.dropOrRestore(player, meal, mealSlot);
+        return true;
     }
 
     public boolean hasBlockAbove() {

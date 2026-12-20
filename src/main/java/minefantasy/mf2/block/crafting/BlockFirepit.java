@@ -67,10 +67,7 @@ public class BlockFirepit extends BlockTiled<TileEntityFirepit> {
                     firepit.tryCook(player, held);
                     return true;
                 } else if (firepit.fuel > 0) {
-                    if (ItemLighterMF.lightStation(player, () -> {
-                        firepit.setLit(true);
-                        return firepit.isBurning();
-                    })) return true;
+                    if (ItemLighterMF.lightStation(player, firepit::tryIgnite)) return true;
                 }
             }
         }
