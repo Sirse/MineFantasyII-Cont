@@ -307,4 +307,36 @@ public class AmmoLoadingTest {
         }
         helper.succeed();
     }
+
+    @GameTest
+    public static void magazineTracksRealBoltsAcrossReloadAndFire(GameTestHelper helper) {
+        ItemStack weapon = crossbow();
+        FakePlayer user = holding(helper, weapon);
+        AmmoMechanicsMF.setAmmo(weapon, bolts("Iron", 2));
+        for (int count = 1; count <= 2; count++) {
+            ItemCrossbow.setUseAction(weapon, "reload");
+            weapon.getItem().onEaten(weapon, user.worldObj, user);
+            assertEquals(count, AmmoMechanicsMF.getGunAmmoCount(weapon));
+        }
+        weapon.getTagCompound().setInteger("MFammo", 0);
+        assertFalse(AmmoMechanicsMF.isDepleted(weapon));
+        assertEquals(2, AmmoMechanicsMF.getGunAmmoCount(weapon));
+        Watch watch = new Watch();
+        try (Overrides ignored = new Overrides().listen(watch)) {
+            fire(user, weapon);
+            assertEquals(2, AmmoMechanicsMF.getGunAmmoCount(weapon));
+            watch.cancel = false;
+            fire(user, weapon);
+            watch.arrow.setDead();
+            assertEquals(1, AmmoMechanicsMF.getGunAmmoCount(weapon));
+            AmmoMechanicsMF.modifyAmmo(weapon, Integer.MAX_VALUE);
+            assertEquals(1, AmmoMechanicsMF.getGunAmmoCount(weapon));
+            AmmoMechanicsMF.modifyAmmo(weapon, -1);
+            assertNull(AmmoMechanicsMF.getArrowOnBow(weapon));
+            assertTrue(AmmoMechanicsMF.isDepleted(weapon));
+            assertFalse(AmmoMechanicsMF.isFirearmLoaded(weapon));
+            assertEquals(0, AmmoMechanicsMF.getGunAmmoCount(weapon));
+        }
+        helper.succeed();
+    }
 }

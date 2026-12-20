@@ -19,6 +19,7 @@ import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.block.decor.BlockAmmoBox;
 import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.block.tileentity.decor.TileEntityAmmoBox;
+import minefantasy.mf2.item.gadget.ItemCrossbow;
 import minefantasy.mf2.item.list.CustomToolListMF;
 
 public class AmmoMechanicsMF {
@@ -63,6 +64,7 @@ public class AmmoMechanicsMF {
 
     /** Origin belongs to the magazine, never to the projectile or the item returned to the player. */
     public static void putAmmoOnFirearm(ItemStack weapon, ItemStack ammo, boolean virtual) {
+        if (weapon.getItem() instanceof ItemCrossbow) getNBT(weapon).removeTag(ammoNBT);
         NBTTagCompound save = new NBTTagCompound();
         if (ammo == null) {
             getNBT(weapon).removeTag(arrowOnBowNBT);
@@ -172,25 +174,31 @@ public class AmmoMechanicsMF {
     }
 
     public static void modifyAmmo(ItemStack item, int value) {
-        int ammo = getGunAmmoCount(item) + value;
-        setGunAmmoCount(item, ammo);
+        long count = (long) getGunAmmoCount(item) + value;
+        setGunAmmoCount(item, (int) Math.max(0, Math.min(Integer.MAX_VALUE, count)));
     }
 
     public static void setGunAmmoCount(ItemStack item, int ammo) {
-        NBTTagCompound nbt = getNBT(item);
-        nbt.setInteger(ammoNBT, ammo);
+        if (item.getItem() instanceof ItemCrossbow) {
+            ItemStack loaded = getArrowOnBow(item);
+            if (loaded == null) return;
+            // Increasing a physical magazine requires a reload with an actual source of bolts.
+            if (ammo >= loaded.stackSize) return;
+            loaded.stackSize = ammo;
+            putAmmoOnFirearm(item, loaded.stackSize > 0 ? loaded : null, isVirtualLoad(item));
+            return;
+        }
+        getNBT(item).setInteger(ammoNBT, ammo);
     }
 
     public static int getGunAmmoCount(ItemStack item) {
-        if (getArrowOnBow(item) == null) {
-            return 0;
-        }
-        NBTTagCompound nbt = getNBT(item);
-
-        if (nbt.hasKey(ammoNBT)) {
-            return nbt.getInteger(ammoNBT);
-        }
-        return 1;
+        ItemStack loaded = getArrowOnBow(item);
+        if (loaded == null || loaded.stackSize <= 0) return 0;
+        // A crossbow stores every bolt. Only other firearm implementations may use a separate counter.
+        NBTTagCompound nbt = item.getTagCompound();
+        if (!(item.getItem() instanceof ItemCrossbow) && nbt.hasKey(ammoNBT))
+            return Math.max(0, nbt.getInteger(ammoNBT));
+        return loaded.stackSize;
     }
 
     public static void dropAmmoCrate(World world, ItemStack crate, double x, double y, double z) {
