@@ -9,9 +9,13 @@ import net.minecraft.inventory.ISidedInventory;
 import net.minecraft.item.ItemStack;
 
 import minefantasy.mf2.api.helpers.Drops;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
+import minefantasy.mf2.api.recipe.ProcessRecipe;
+import minefantasy.mf2.api.recipe.RecipeEntry;
+import minefantasy.mf2.api.recipe.RecipeRegistry;
 import minefantasy.mf2.network.NetworkUtils;
 
 /**
@@ -21,6 +25,21 @@ import minefantasy.mf2.network.NetworkUtils;
  * its {@link Role}.
  */
 public abstract class TileEntityStation extends TileEntityShown implements ISidedInventory {
+
+    protected final boolean canWorkHere(EntityPlayer player) {
+        return player != null && worldObj != null
+                && player.worldObj == worldObj
+                && !isInvalid()
+                && !PlayerModeHelper.isSpectator(player);
+    }
+
+    /** Bind the actual ingredient, including its amount and usage, before adding station-specific costs. */
+    protected final CraftPlan.Builder processPlan(RecipeRegistry<ProcessRecipe> registry,
+            RecipeEntry<ProcessRecipe> entry, int input, int output) {
+        ProcessRecipe recipe = entry.getRecipe();
+        return CraftPlan.builder(entry.getId(), registry.published().getGeneration(), output)
+                .use(input, recipe.getInput(), getStackInSlot(input)).output(recipe.getOutput());
+    }
 
     /** A spit or rack accepts one batch by hand, but its product can occupy a full stack. */
     protected final boolean applyInPlace(CraftPlan plan) {

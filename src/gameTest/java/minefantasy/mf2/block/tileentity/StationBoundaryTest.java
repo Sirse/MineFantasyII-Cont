@@ -3,6 +3,7 @@ package minefantasy.mf2.block.tileentity;
 import static minefantasy.mf2.block.tileentity.Stations.*;
 import static minefantasy.mf2.gametest.Assert.*;
 import static minefantasy.mf2.gametest.TestItems.*;
+import static minefantasy.mf2.gametest.Ticks.tick;
 
 import java.util.Arrays;
 
@@ -11,6 +12,7 @@ import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntityHopper;
+import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
@@ -25,6 +27,7 @@ import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
 import minefantasy.mf2.api.recipe.Usage;
 import minefantasy.mf2.block.list.BlockListMF;
+import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.item.list.ComponentListMF;
 
 /**
@@ -55,6 +58,67 @@ public class StationBoundaryTest {
         quern.setInventorySlotContents(1, pot);
         quern.setInventorySlotContents(2, output);
         return quern;
+    }
+
+    @GameTest
+    public static void changingRecipesMidTurnCannotGrindTheReplacement(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityQuern mill = quern(new ItemStack(seed), new ItemStack(ComponentListMF.clay_pot, 2), null);
+            FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+            assertTrue(mill.onUse(user));
+            tick(mill, 21);
+            mill.setInventorySlotContents(0, new ItemStack(ore, 2));
+            mill.onUse(user);
+            tick(mill, 4);
+            assertNull(mill.getStackInSlot(2));
+            assertEquals(2, size(mill.getStackInSlot(0)));
+            assertEquals(2, size(mill.getStackInSlot(1)));
+            tick(mill, 25);
+            assertSame(bar, mill.getStackInSlot(2).getItem());
+            assertNull(mill.getStackInSlot(0));
+            assertEquals(1, size(mill.getStackInSlot(1)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void savedQuarterTurnResumesOnceAndRejectsLatePots(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TileEntityQuern mill = quern(new ItemStack(seed, 3), null, null);
+            FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+            mill.onUse(user);
+            tick(mill, 24);
+            mill.setInventorySlotContents(1, new ItemStack(ComponentListMF.clay_pot, 2));
+            mill.updateEntity();
+            assertNull(mill.getStackInSlot(2));
+            net.minecraft.world.chunk.Chunk chunk = world().getChunkFromBlockCoords(mill.xCoord, mill.zCoord);
+            chunk.isModified = false;
+            mill.onUse(user);
+            assertTrue(chunk.isModified);
+            tick(mill, 12);
+            NBTTagCompound saved = new NBTTagCompound();
+            mill.writeToNBT(saved);
+            TileEntityQuern restored = new TileEntityQuern();
+            restored.readFromNBT(saved);
+            world().setTileEntity(mill.xCoord, mill.yCoord, mill.zCoord, restored);
+            chunk.isModified = false;
+            tick(restored, 12);
+            assertTrue(chunk.isModified);
+            assertNull(restored.getStackInSlot(2));
+            restored.updateEntity();
+            assertEquals(1, size(restored.getStackInSlot(2)));
+            tick(restored, 50);
+            assertEquals(1, size(restored.getStackInSlot(2)));
+            assertEquals(2, size(restored.getStackInSlot(0)));
+            assertEquals(1, size(restored.getStackInSlot(1)));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
     }
 
     @GameTest

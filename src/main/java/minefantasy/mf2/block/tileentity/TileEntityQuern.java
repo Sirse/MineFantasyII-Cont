@@ -27,6 +27,10 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
     public int turnAngle;
     private ItemStack[] inv = new ItemStack[3]; // 0 input, 1 pot, 2 output
     private int postUseTicks;
+    private static final int DRIVE_TICKS = 10;
+    private static final int QUARTER = getMaxRevs() / 4;
+    private final CraftState grind = new CraftState();
+    private boolean paying;
 
     public static final int getMaxRevs() {
         return 100;
@@ -40,21 +44,21 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
      * The grind the current contents allow: one input (and the pot, if the recipe uses it up) into the output slot.
      */
     public CheckResult check() {
-        ItemStack input = inv[0];
-        ItemStack pot = inv[1];
-        RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.QUERN, input, recipe -> {
-            boolean consumePot = recipe.get(MFRecipeKeys.CONSUME_POT, true);
-            return (!consumePot || isPot(pot))
-                    && Requirements.QUERN.stationFits(getTier(), recipe.get(MFRecipeKeys.TIER, 0));
-        });
-        if (entry == null) {
-            return CheckResult.failure(CheckResult.Reason.NO_RECIPE);
-        }
-        ProcessRecipe recipe = entry.getRecipe();
-        CraftPlan.Builder plan = CraftPlan.builder(entry.getId(), MFRecipes.QUERN.published().getGeneration(), 2)
-                .use(0, recipe.getInput(), input).output(recipe.getOutput());
-        if (recipe.get(MFRecipeKeys.CONSUME_POT, true)) {
-            plan.use(1, Input.of(pot).amount(1), pot);
+        if (inv[0] == null || isReturned(0, inv[0])) return CheckResult.failure(CheckResult.Reason.MISSING_INPUT);
+        RecipeEntry<ProcessRecipe> entry = MFRecipes
+                .find(MFRecipes.QUERN, inv[0], recipe -> stationProblem(recipe) == null);
+        return entry == null ? CheckResult.failure(CheckResult.Reason.NO_RECIPE) : checkOutput(entry);
+    }
+
+    private CheckResult.Reason stationProblem(ProcessRecipe recipe) {
+        if (recipe.get(MFRecipeKeys.CONSUME_POT, true) && !isPot(inv[1])) return CheckResult.Reason.of("pot");
+        return Requirements.QUERN.stationProblem(getTier(), recipe.get(MFRecipeKeys.TIER, 0));
+    }
+
+    private CheckResult checkOutput(RecipeEntry<ProcessRecipe> entry) {
+        CraftPlan.Builder plan = processPlan(MFRecipes.QUERN, entry, 0, 2);
+        if (entry.getRecipe().get(MFRecipeKeys.CONSUME_POT, true)) {
+            plan.use(1, Input.of(inv[1]).amount(1), inv[1]);
         }
         CraftPlan built = plan.build();
         return built.canApplySpilling(CraftInventory.of(this)) ? CheckResult.success(built)
@@ -65,8 +69,7 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
     @Override
     public Diagnosis diagnose(EntityPlayer player) {
         ItemStack input = inv[0];
-        ItemStack pot = inv[1];
-        if (input == null) {
+        if (input == null || isReturned(0, input)) {
             return Diagnosis.problem("quern", CheckResult.Reason.MISSING_INPUT);
         }
         return Diagnosis.of(
@@ -77,16 +80,9 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
                         entry -> {
                             ProcessRecipe recipe = entry.getRecipe();
                             CheckResult.Reason reason = recipe.getInput().explain(input);
-                            if (reason == null && recipe.get(MFRecipeKeys.CONSUME_POT, true) && !isPot(pot)) {
-                                reason = CheckResult.Reason.of("pot");
-                            }
-                            return reason != null ? reason
-                                    : Requirements.QUERN.stationProblem(getTier(), recipe.get(MFRecipeKeys.TIER, 0));
+                            return reason == null ? stationProblem(recipe) : reason;
                         },
-                        entry -> {
-                            CheckResult result = check();
-                            return result.isSuccess() ? null : result.getReason();
-                        }).getCandidates());
+                        entry -> checkOutput(entry).getReason()).getCandidates());
     }
 
     public static boolean isPot(ItemStack item) {
@@ -102,43 +98,46 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
         if (result.isSuccess() || result.getReason() != CheckResult.Reason.NO_RECIPE) return result;
         RecipeEntry<ProcessRecipe> entry = MFRecipes.find(MFRecipes.QUERN, inv[0]);
         if (entry == null) return result;
-        if (entry.getRecipe().get(MFRecipeKeys.CONSUME_POT, true) && !isPot(inv[1])) {
-            return CheckResult.failure(CheckResult.Reason.of("pot"));
-        }
-        CheckResult.Reason problem = Requirements.QUERN
-                .stationProblem(getTier(), entry.getRecipe().get(MFRecipeKeys.TIER, 0));
+        CheckResult.Reason problem = stationProblem(entry.getRecipe());
         return problem == null ? result : CheckResult.failure(problem);
+    }
+
+    private boolean atRestPosition() {
+        return turnAngle % QUARTER == 0;
     }
 
     @Override
     public void updateEntity() {
-        int max = getMaxRevs();
-        int levels = max / 4;
+        super.updateEntity();
+        if (postUseTicks == 0 && atRestPosition()) return;
+        if (postUseTicks > 0) postUseTicks--;
+        if (postUseTicks > 0 || !atRestPosition()) {
+            turnAngle = (turnAngle + 1) % getMaxRevs();
+            if (!worldObj.isRemote && atRestPosition()) {
+                playTurn();
+                complete(true);
+                if (postUseTicks > 1) grind.follow(check().getPlan());
+            }
+        }
+        if (!worldObj.isRemote) saveLater();
+    }
 
-        if (postUseTicks > 0) {
-            --postUseTicks;
-        }
-        if (postUseTicks > 0
-                || !((turnAngle == levels || turnAngle == levels * 2 || turnAngle == levels * 3 || turnAngle == 0))) {
-            this.turnAngle++;
-            if (!worldObj.isRemote && (turnAngle == levels || turnAngle == levels * 2
-                    || turnAngle == levels * 3
-                    || turnAngle == max)) {
-                worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.quern", 1.0F, 1.0F);
-                onRevolutionComplete();
-            }
-            if (turnAngle >= max) {
-                turnAngle = 0;
-            }
-        }
+    private void playTurn() {
+        worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.quern", 1.0F, 1.0F);
     }
 
     public boolean onUse(EntityPlayer user) {
-        if (!worldObj.isRemote && turnAngle == 0 && postUseTicks == 0) {
-            worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.quern", 1.0F, 1.0F);
+        if (!canWorkHere(user) || paying) return false;
+        boolean starting = atRestPosition() && postUseTicks <= 1;
+        if (!worldObj.isRemote && starting) {
+            grind.follow(check().getPlan());
+            if (turnAngle == 0) playTurn();
         }
-        this.postUseTicks = 10;
-        syncAnimation();
+        postUseTicks = DRIVE_TICKS;
+        if (!worldObj.isRemote) {
+            saveLater();
+            sendState(starting);
+        }
         return true;
     }
 
@@ -147,24 +146,33 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
     }
 
     public void setPostUseTicks(int postUseTicks) {
-        this.postUseTicks = postUseTicks;
+        this.postUseTicks = Math.max(0, Math.min(DRIVE_TICKS, postUseTicks));
     }
 
-    private void syncAnimation() {
-        sendState(false);
-    }
-
+    /** Direct machine use is one complete grind. A moving wheel owes its original quarter-turn recipe. */
     public boolean onRevolutionComplete() {
+        return complete(!atRestPosition() || postUseTicks > 0);
+    }
+
+    private boolean complete(boolean bound) {
+        if (paying) return false;
         CheckResult result = check();
-        if (!result.isSuccess()) {
-            return false;
+        if (worldObj.isRemote) return result.isSuccess();
+        if (bound) {
+            boolean matches = grind.holds(result.getPlan());
+            grind.follow(null);
+            saveLater();
+            if (!matches) return false;
         }
-        if (worldObj.isRemote) {
-            worldObj.spawnParticle("smoke", xCoord + 0.5F, yCoord + 1F, zCoord + 0.5F, 0F, 0.2F, 0F);
+        if (!result.isSuccess()) return false;
+        paying = true;
+        try {
+            if (!applyWithReturns(result.getPlan())) return false;
+            worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.craftprimitive", 0.5F, 1.2F);
             return true;
+        } finally {
+            paying = false;
         }
-        worldObj.playSoundEffect(xCoord, yCoord, zCoord, "minefantasy2:block.craftprimitive", 0.5F, 1.2F);
-        return applyWithReturns(result.getPlan());
     }
 
     private int getTier() {
@@ -186,6 +194,8 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
         super.readFromNBT(nbt);
         inv = InventorySlots.read(nbt, "Items", inv.length);
         readReturns(nbt, inv);
+        show(nbt);
+        grind.read(nbt.getCompoundTag("Grind"));
     }
 
     @Override
@@ -194,6 +204,10 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
 
         InventorySlots.write(nbt, "Items", inv);
         writeReturns(nbt, inv);
+        writeMotion(nbt);
+        NBTTagCompound saved = new NBTTagCompound();
+        grind.write(saved);
+        nbt.setTag("Grind", saved);
     }
 
     @SideOnly(Side.CLIENT)
@@ -209,15 +223,20 @@ public class TileEntityQuern extends TileEntityContainerStation implements Diagn
     @Override
     protected NBTTagCompound describe() {
         NBTTagCompound state = new NBTTagCompound();
+        writeMotion(state);
+        return state;
+    }
+
+    private void writeMotion(NBTTagCompound state) {
         state.setInteger("TurnAngle", turnAngle);
         state.setInteger("PostUseTicks", postUseTicks);
-        return state;
     }
 
     @Override
     public void show(NBTTagCompound state) {
-        turnAngle = Math.max(0, state.getInteger("TurnAngle"));
-        postUseTicks = Math.max(0, state.getInteger("PostUseTicks"));
+        int angle = state.getInteger("TurnAngle");
+        turnAngle = angle >= 0 && angle < getMaxRevs() ? angle : 0;
+        setPostUseTicks(state.getInteger("PostUseTicks"));
     }
 
     @Override

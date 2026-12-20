@@ -14,6 +14,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.MineFantasyII;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.block.basic.BlockStation;
 import minefantasy.mf2.block.tileentity.TileEntityQuern;
 import minefantasy.mf2.item.list.CreativeTabMF;
@@ -44,11 +45,12 @@ public class BlockQuern extends BlockStation<TileEntityQuern> {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
+        if (PlayerModeHelper.isSpectator(user)) return false;
         TileEntityQuern tile = getTile(world, x, y, z);
         if (tile != null) {
             if (side == 1) {
                 tile.onUse(user);
-            } else {
+            } else if (!world.isRemote) {
                 user.openGui(MineFantasyII.instance, 0, world, x, y, z);
             }
         }
