@@ -6,6 +6,7 @@ import net.minecraft.entity.monster.EntityZombie;
 import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.util.DamageSource;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
@@ -16,13 +17,18 @@ import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 import cpw.mods.fml.common.Loader;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.TacticalManager;
+import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.config.ConfigWeapon;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
+import minefantasy.mf2.integration.Offhand;
 import minefantasy.mf2.item.list.CustomToolListMF;
 import minefantasy.mf2.item.list.ToolListMF;
 import minefantasy.mf2.item.weapon.ItemWeaponMF;
+import mods.battlegear2.api.core.IBattlePlayer;
+import mods.battlegear2.utils.BattlegearConfig;
 import xonin.backhand.api.core.BackhandUtils;
 
 /**
@@ -113,9 +119,11 @@ public class BackhandOffhandTest {
                     player,
                     CustomToolHelper.construct(CustomToolListMF.standard_greatsword, "iron", "oakwood"));
 
-            assertTrue(
-                    "a greatsword in the offhand weighs nothing",
-                    StaminaBar.getBaseDecayModifier(player, false, true) > light);
+            float heavy = StaminaBar.getBaseDecayModifier(player, false, true);
+            assertTrue("a greatsword in the offhand weighs nothing", heavy > light);
+            BackhandUtils.useOffhandItem(player, false, () -> {
+                assertEquals(heavy, StaminaBar.getBaseDecayModifier(player, false, true), .001F);
+            });
         });
     }
 
@@ -227,6 +235,82 @@ public class BackhandOffhandTest {
             pick.getItem().onUsingTick(pick, player, 71990);
             assertTrue("climbing stopped while the pick holds the wall", player.isUsingItem());
             assertFalse("the held item was marked by the pick", stick.hasTagCompound());
+        });
+    }
+
+    @GameTest
+    public static void raisedShieldBlocksWithoutSpendingTheSword(GameTestHelper helper) {
+        withBackhand(helper, () -> {
+            if (!Loader.isModLoaded("battlegear2")) return;
+            ItemStack shield = new ItemStack(BattlegearConfig.shield[0]);
+            ItemStack sword = weapon(CustomToolListMF.standard_sword);
+            FakePlayer user = wielding(helper, sword, shield, .5);
+            ResearchLogic.forceUnlock(user, ResearchLogic.getResearch("autoparry"));
+            assertTrue(Offhand.isShield(shield));
+            assertTrue(CustomToolListMF.standard_spear.allowOffhand(shield));
+            assertFalse(Dodging.canDodge(user));
+            ((IBattlePlayer) user).battlegear2$setBlockingWithShield(true);
+            assertSame(shield, TacticalManager.raisedGuard(user));
+            assertTrue(Dodging.canDodge(user));
+            EntityZombie enemy = new EntityZombie(helper.getWorld());
+            enemy.setPosition(user.posX, user.posY, user.posZ + 2);
+            assertEquals(4F, Parrying.parry(user, enemy, DamageSource.causeMobDamage(enemy), 4F, true), 0F);
+            assertEquals(0, sword.getItemDamage());
+            assertTrue(TacticalManager.tryDisarm(enemy, user, true));
+            assertSame(shield, enemy.getHeldItem());
+            assertSame(sword, user.getHeldItem());
+            assertNull(Offhand.item(user));
+            assertFalse(((IBattlePlayer) user).battlegear2$isBlockingWithShield());
+        });
+    }
+
+    @GameTest
+    public static void offhandParryBreaksOnlyTheRaisedSword(GameTestHelper helper) {
+        withBackhand(helper, () -> {
+            ItemStack sword = weapon(CustomToolListMF.standard_sword);
+            ItemStack main = new ItemStack(Items.iron_pickaxe);
+            FakePlayer user = wielding(helper, main, sword, .5);
+            sword.setItemDamage(sword.getMaxDamage());
+            user.setItemInUse(sword, 72000);
+            EntityZombie enemy = new EntityZombie(helper.getWorld());
+            enemy.setPosition(user.posX, user.posY, user.posZ + 2);
+            assertTrue(Parrying.parry(user, enemy, DamageSource.causeMobDamage(enemy), 4F, true) < 4F);
+            assertEquals(0, sword.stackSize);
+            assertSame(main, user.getHeldItem());
+            assertNull(Offhand.item(user));
+            assertFalse(user.isUsingItem());
+        });
+    }
+
+    @GameTest
+    public static void selectedOffhandCannotCountTwice(GameTestHelper helper) {
+        withBackhand(helper, () -> {
+            ItemStack sword = weapon(CustomToolListMF.standard_sword);
+            FakePlayer user = wielding(helper, new ItemStack(Items.stick), sword, .5);
+            BackhandUtils.useOffhandItem(user, false, () -> {
+                assertSame(sword, user.getHeldItem());
+                assertFalse(Dodging.canDodge(user));
+            });
+        });
+    }
+
+    @GameTest
+    public static void autoParryDoesNotReleaseAnOffhandBow(GameTestHelper helper) {
+        withBackhand(helper, () -> {
+            ItemStack sword = weapon(CustomToolListMF.standard_sword);
+            ItemStack bow = new ItemStack(Items.bow);
+            FakePlayer player = wielding(helper, sword, bow, .5);
+            ResearchLogic.forceUnlock(player, ResearchLogic.getResearch("autoparry"));
+            player.setItemInUse(bow, 72000);
+            EntityZombie enemy = new EntityZombie(helper.getWorld());
+            enemy.setPosition(player.posX, player.posY, player.posZ + 2);
+            assertEquals(4F, Parrying.parry(player, enemy, DamageSource.causeMobDamage(enemy), 4F, true), 0F);
+            assertSame(bow, TacticalManager.itemInUse(player));
+            assertEquals(0, sword.getItemDamage());
+            player.clearItemInUse();
+            assertTrue(Parrying.parry(player, enemy, DamageSource.causeMobDamage(enemy), 4F, true) < 4F);
+            assertEquals(1, sword.getItemDamage());
+            assertEquals(15, EventManagerMF.getHitspeedTime(enemy));
         });
     }
 }

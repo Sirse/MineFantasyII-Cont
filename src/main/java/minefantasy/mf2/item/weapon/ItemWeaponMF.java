@@ -37,6 +37,7 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.crafting.exotic.ISpecialDesign;
 import minefantasy.mf2.api.helpers.Cooldowns;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.TacticalManager;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.material.CustomMaterial;
@@ -313,9 +314,11 @@ public abstract class ItemWeaponMF extends ItemSword implements ISpecialDesign, 
     @Override
     public void onParry(DamageSource source, EntityLivingBase user, Entity attacker, float dam) {
         ItemStack weapon = TacticalManager.parryingWeapon(user);
+        if (weapon == null || weapon.getItem() != this || user.worldObj.isRemote) return;
         int pd = getParryDamage(dam);
         if (pd > 0) {
             weapon.damageItem(pd, user);
+            if (weapon.stackSize <= 0) Offhand.detach(user, weapon);
         }
 
         addXp(user, 30);
@@ -394,6 +397,10 @@ public abstract class ItemWeaponMF extends ItemSword implements ISpecialDesign, 
      */
     @Override
     public boolean onLeftClickEntity(ItemStack item, EntityPlayer player, Entity target) {
+        if (!Offhand.holds(player, item) || item.getItem() != this
+                || !player.isEntityAlive()
+                || PlayerModeHelper.isSpectator(player))
+            return false;
         if (!(player.ridingEntity instanceof EntityCogwork) && !allowOffhand(Offhand.item(player))) {
             if (!player.worldObj.isRemote) {
                 // Once a minute at most: the balance it throws off leaves no trace to tell a repeat by

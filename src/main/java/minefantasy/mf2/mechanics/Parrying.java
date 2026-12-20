@@ -72,6 +72,7 @@ public class Parrying {
 
     /** Blocks what the held weapon can of a hit, returning the damage that gets through. */
     static float parry(EntityLivingBase user, Entity entityHitting, DamageSource source, float dam, boolean properHit) {
+        if (user.worldObj.isRemote || !Float.isFinite(dam) || dam <= 0) return dam;
         ItemStack weapon = TacticalManager.parryingWeapon(user);
         if ((properHit || source.isProjectile()) && weapon != null
                 && !source.isUnblockable()
@@ -141,27 +142,13 @@ public class Parrying {
                                 .playSoundAtEntity(user, "mob.zombie.metal", 1.0F, 1.25F + (random.nextFloat() * 0.5F));
                     }
                     if (user instanceof EntityPlayer) {
-                        ((EntityPlayer) user).stopUsingItem();
-                        ItemWeaponMF.setParry(weapon, 20);
+                        EntityPlayer player = (EntityPlayer) user;
+                        if (TacticalManager.itemInUse(player) == weapon) player.clearItemInUse();
+                        if (weapon.stackSize > 0) ItemWeaponMF.setParry(weapon, 20);
                     }
 
                     if (entityHitting instanceof EntityLivingBase) {
-                        EntityLivingBase hitter = (EntityLivingBase) entityHitting;
-                        int hitTime = 5;
-                        if (hitter.getHeldItem() != null) {
-                            ItemStack attackingWep = hitter.getHeldItem();
-                            if (attackingWep.getItem() instanceof IWeaponSpeed) {
-                                hitTime += ((IWeaponSpeed) attackingWep.getItem()).modifyHitTime(hitter, attackingWep);
-                            }
-                        }
-                        if (hitTime > 0) {
-                            MFLogUtil.logDebug(
-                                    "Recoil hitter: " + hitter.getCommandSenderName()
-                                            + " for "
-                                            + hitTime * 3
-                                            + " ticks.");
-                            EventManagerMF.setHitTime(hitter, hitTime * 3);
-                        }
+                        CombatMechanics.applyHitCooldown((EntityLivingBase) entityHitting, 3);
                     }
                 }
             }
@@ -196,9 +183,6 @@ public class Parrying {
         if (user instanceof ISpecialCombatMob) {
             ((ISpecialCombatMob) user).onParry(source, attacker, dam);
         }
-
-        boolean groundBlock = user.onGround;
-        ItemStack weapon = TacticalManager.parryingWeapon(user);
 
         // Redirect
         if (!user.worldObj.isRemote && !TacticalManager.isRanged(source)) {

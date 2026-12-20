@@ -134,16 +134,17 @@ public class CombatMechanics {
         if (damage <= 0) {
             event.setCanceled(true);
         }
-        if (hitter instanceof EntityLivingBase) {
-            int hitTime = 5;
-            if (hitter.getHeldItem() != null) {
-                ItemStack weapon = hitter.getHeldItem();
-                if (weapon.getItem() instanceof IWeaponSpeed) {
-                    hitTime += ((IWeaponSpeed) weapon.getItem()).modifyHitTime(hitter, weapon);
-                }
-            }
-            if (hitTime > 0) EventManagerMF.setHitTime(hitter, hitTime);
+        if (hitter != null) applyHitCooldown(hitter, 1);
+    }
+
+    /** A parried attack uses the same weapon speed with a longer recovery. */
+    static void applyHitCooldown(EntityLivingBase hitter, int multiplier) {
+        ItemStack weapon = hitter.getHeldItem();
+        int ticks = 5;
+        if (weapon != null && weapon.stackSize > 0 && weapon.getItem() instanceof IWeaponSpeed) {
+            ticks += ((IWeaponSpeed) weapon.getItem()).modifyHitTime(hitter, weapon);
         }
+        if (ticks > 0) EventManagerMF.setHitTime(hitter, ticks * multiplier);
     }
 
     private void applyHeavyBalance(EntityPlayer hitter) {

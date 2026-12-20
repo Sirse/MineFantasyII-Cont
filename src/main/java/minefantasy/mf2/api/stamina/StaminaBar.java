@@ -505,7 +505,9 @@ public class StaminaBar {
     private static List<ItemStack> heldStaminaItems(EntityLivingBase user) {
         List<ItemStack> items = new ArrayList<ItemStack>(2);
         for (ItemStack held : new ItemStack[] { user.getHeldItem(), Offhand.item(user) }) {
-            if (held != null && held.getItem() instanceof IHeldStaminaItem) {
+            if (held != null && held.stackSize > 0
+                    && held.getItem() instanceof IHeldStaminaItem
+                    && !items.contains(held)) {
                 items.add(held);
             }
         }
