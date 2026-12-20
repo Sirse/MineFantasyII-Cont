@@ -102,7 +102,7 @@ public class ItemCrossbow extends Item
 
     @Override
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer user) {
-        if (user.isSneaking() || AmmoMechanicsMF.isDepleted(item))// OPEN INV
+        if (user.isSneaking() || ArrowShot.shouldReload(user, item))// OPEN INV
         {
             user.openGui(MineFantasyII.instance, 1, user.worldObj, 1, 0, 0);
             return item;

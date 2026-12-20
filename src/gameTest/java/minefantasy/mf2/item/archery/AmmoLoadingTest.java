@@ -274,4 +274,37 @@ public class AmmoLoadingTest {
         assertNull("second bolt", user.inventory.getStackInSlot(2));
         helper.succeed();
     }
+
+    @GameTest
+    public static void creativeCanDrawAndFireEmptyWeapons(GameTestHelper helper) {
+        for (ItemStack weapon : new ItemStack[] { new ItemStack(CustomToolListMF.standard_bow), crossbow() }) {
+            FakePlayer user = holding(helper, weapon);
+            user.capabilities.isCreativeMode = true;
+            Watch watch = new Watch();
+            watch.cancel = false;
+            try (Overrides ignored = new Overrides().listen(watch)) {
+                weapon.getItem().onItemRightClick(weapon, user.worldObj, user);
+                assertTrue("empty weapon did not start use", user.isUsingItem());
+                if (weapon.getItem() instanceof ItemCrossbow) {
+                    assertEquals("reload", ItemCrossbow.getUseAction(weapon));
+                    weapon.getItem().onEaten(weapon, user.worldObj, user);
+                    assertTrue(AmmoMechanicsMF.isVirtualLoad(weapon));
+                    user.clearItemInUse();
+                    user.isSwingInProgress = false;
+                    weapon.getItem().onItemRightClick(weapon, user.worldObj, user);
+                    assertEquals("fire", ItemCrossbow.getUseAction(weapon));
+                }
+                weapon.getItem().onPlayerStoppedUsing(weapon, user.worldObj, user, weapon.getMaxItemUseDuration() - 30);
+                assertEquals("creative shot", 1, watch.attempts);
+                assertTrue("free projectile recoverable", watch.arrow.canBePickedUp != 1);
+                watch.arrow.setDead();
+                assertNull(AmmoMechanicsMF.getAmmo(weapon));
+                assertNull(AmmoMechanicsMF.getArrowOnBow(weapon));
+                assertEquals(0, weapon.getItemDamage());
+                user.capabilities.isCreativeMode = false;
+                assertTrue(ArrowShot.shouldReload(user, weapon));
+            }
+        }
+        helper.succeed();
+    }
 }

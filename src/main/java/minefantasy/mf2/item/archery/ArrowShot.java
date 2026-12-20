@@ -40,6 +40,10 @@ public final class ArrowShot {
                 || EnchantmentHelper.getEnchantmentLevel(Enchantment.infinity.effectId, weapon) > 0;
     }
 
+    public static boolean shouldReload(EntityPlayer user, ItemStack weapon) {
+        return !user.capabilities.isCreativeMode && AmmoMechanicsMF.isDepleted(weapon);
+    }
+
     public static boolean bow(EntityPlayer user, ItemStack weapon, float charge) {
         boolean free = infinite(user, weapon);
         return fire(user, weapon, false, free, arrow -> {

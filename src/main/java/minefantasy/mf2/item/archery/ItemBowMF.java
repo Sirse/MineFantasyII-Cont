@@ -137,7 +137,7 @@ public class ItemBowMF extends ItemBow implements ISpecialBow, IDisplayMFAmmo, I
     /// Item is the bow.
     public ItemStack onItemRightClick(ItemStack item, World world, EntityPlayer player) {
 
-        if (player.isSneaking() || AmmoMechanicsMF.isDepleted(item)) {
+        if (player.isSneaking() || ArrowShot.shouldReload(player, item)) {
             reloadBow(item, player);
             return item;
         }
