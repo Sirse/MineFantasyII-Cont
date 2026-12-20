@@ -1244,17 +1244,84 @@ public class WorldProcessTest {
     }
 
     @GameTest
+    public static void ruinedFluxReturnsPotsOnceForEitherHit(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            TileEntityAnvilMF anvil = coalFluxBatch(helper, smith);
+            anvil.rightHit = .1F;
+            anvil.qualityBalance = .99F;
+            assertTrue(anvil.tryCraft(smith, true));
+            assertEquals(2, anvil.getStackInSlot(0).stackSize);
+            assertSame(ComponentListMF.clay_pot, smith.inventory.getStackInSlot(1).getItem());
+            assertEquals(1, smith.inventory.getStackInSlot(1).stackSize);
+            anvil.progress = anvil.progressMax / 20F;
+            anvil.upset(smith);
+            anvil.upset(smith);
+            assertEquals(1, anvil.getStackInSlot(0).stackSize);
+            assertEquals(2, smith.inventory.getStackInSlot(1).stackSize);
+            assertNull(anvil.getStackInSlot(anvil.getSizeInventory() - 1));
+            assertEquals(0, dropped(ComponentListMF.clay_pot));
+            finishBatchHit(anvil, smith);
+            assertEquals(3, smith.inventory.getStackInSlot(1).stackSize);
+            assertEquals(2, anvil.getStackInSlot(anvil.getSizeInventory() - 1).stackSize);
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    private static TileEntityAnvilMF steelBatch(GameTestHelper helper, FakePlayer smith) {
+        TileEntityAnvilMF anvil = batchAnvil(helper, smith);
+        ResearchLogic.forceUnlock(smith, KnowledgeListMF.smeltSteel);
+        ItemStack iron = ItemHeated.createHotItem(ComponentListMF.bar("PigIron", 2), true);
+        ItemHeated.setTemp(iron, Heatable.getWorkTemp(iron) + 1);
+        anvil.setInventorySlotContents(0, new ItemStack(ComponentListMF.coalDust, 2));
+        anvil.setInventorySlotContents(GridRecipe.Grid.ANVIL.width, iron);
+        anvil.updateCraftingData();
+        return anvil;
+    }
+
+    @GameTest
+    public static void steelBatchMixesHeatButPreservesOtherTags(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            TileEntityAnvilMF anvil = steelBatch(helper, smith);
+            finishBatchHit(anvil, smith);
+            int slot = anvil.getSizeInventory() - 1;
+            ItemStack first = anvil.getStackInSlot(slot);
+            int temperature = Heatable.getTemp(first);
+            first.stackSize = 2;
+            ItemHeated.setTemp(first, temperature - 5);
+            first.getTagCompound().setBoolean("custom", true);
+            anvil.updateCraftingData();
+            assertFalse(anvil.canCraft());
+            anvil.tryCraft(smith, true);
+            assertEquals(1, anvil.getStackInSlot(0).stackSize);
+            assertEquals(1, smith.inventory.getStackInSlot(1).stackSize);
+            assertEquals(temperature - 5, Heatable.getTemp(first));
+            first.getTagCompound().removeTag("custom");
+            anvil.updateCraftingData();
+            assertTrue(anvil.canCraft());
+            finishBatchHit(anvil, smith);
+            ItemStack batch = anvil.getStackInSlot(slot);
+            assertEquals(3, batch.stackSize);
+            assertEquals(temperature - 3, Heatable.getTemp(batch));
+            assertEquals(2, smith.inventory.getStackInSlot(1).stackSize);
+            assertEquals(0, dropped(ComponentListMF.hotItem));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
     public static void steelBatchReturnsTheCoalDustPots(GameTestHelper helper) {
         Stations.begin(helper);
         try {
             FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
-            TileEntityAnvilMF anvil = batchAnvil(helper, smith);
-            ResearchLogic.forceUnlock(smith, KnowledgeListMF.smeltSteel);
-            ItemStack iron = ItemHeated.createHotItem(ComponentListMF.bar("PigIron", 2), true);
-            ItemHeated.setTemp(iron, iron.getTagCompound().getInteger(Heatable.NBT_WorkableTemp) + 1);
-            anvil.setInventorySlotContents(0, new ItemStack(ComponentListMF.coalDust, 2));
-            anvil.setInventorySlotContents(GridRecipe.Grid.ANVIL.width, iron);
-            anvil.updateCraftingData();
+            TileEntityAnvilMF anvil = steelBatch(helper, smith);
             for (int i = 1; i <= 2; i++) {
                 assertTrue(anvil.canCraft());
                 finishBatchHit(anvil, smith);

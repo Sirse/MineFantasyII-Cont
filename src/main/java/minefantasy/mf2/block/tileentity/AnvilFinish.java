@@ -10,6 +10,7 @@ import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.ItemQuality;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.entity.EntityItemUnbreakable;
 import minefantasy.mf2.item.armour.ItemArmourMF;
@@ -32,11 +33,38 @@ final class AnvilFinish {
         if (result.getMaxStackSize() == 1 && !smith.isEmpty()) {
             tag(result).setString("MF_CraftedByName", smith);
         }
-        int temp = averageTemp(anvil);
-        if (hotOutput && temp > 0) {
-            result = ItemHeated.createHotItem(result, temp);
+        return heat(anvil, result, hotOutput);
+    }
+
+    static ItemStack heat(TileEntityAnvilMF anvil, ItemStack result, boolean hotOutput) {
+        int temp = hotOutput ? averageTemp(anvil) : 0;
+        return temp > 0 ? ItemHeated.createHotItem(result, temp) : result;
+    }
+
+    /** Preview the exact output without touching the live stack. Only temperature may differ. */
+    static ItemStack stack(TileEntityAnvilMF anvil, ItemStack existing, ItemStack result) {
+        int limit = anvil.getInventoryStackLimit();
+        if (result.getItem() instanceof ItemHeated) {
+            ItemStack held = Heatable.getItem(result);
+            if (held == null) return null;
+            limit = Math.min(limit, held.getMaxStackSize());
         }
-        return result;
+        if (existing == null || SpecialForging.getItemDesign(existing) != null) {
+            return result.stackSize <= SafeStacks.room(null, result, limit) ? result : null;
+        }
+        ItemStack merged = existing.copy();
+        if (result.getItem() instanceof ItemHeated && existing.getItem() == result.getItem()) {
+            if (!existing.hasTagCompound() || !existing.getTagCompound().hasKey(Heatable.NBT_CurrentTemp, 3))
+                return null;
+            ItemHeated.setTemp(merged, Heatable.getTemp(result));
+        }
+        if (result.stackSize > SafeStacks.room(merged, result, limit)) return null;
+        if (result.getItem() instanceof ItemHeated) {
+            ItemHeated.setTemp(merged, Heatable.getTemp(existing));
+            ItemHeated.mixHeat(merged, Heatable.getTemp(result), result.stackSize);
+        }
+        merged.stackSize += result.stackSize;
+        return merged;
     }
 
     /** Armour takes the dye and the wear of the armour laid in the grid. */

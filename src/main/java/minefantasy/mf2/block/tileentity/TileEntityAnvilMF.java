@@ -18,11 +18,7 @@ import minefantasy.mf2.api.crafting.MFRecipes;
 import minefantasy.mf2.api.crafting.Requirements;
 import minefantasy.mf2.api.crafting.anvil.CraftingManagerAnvil;
 import minefantasy.mf2.api.crafting.exotic.SpecialForging;
-import minefantasy.mf2.api.heating.Heatable;
-import minefantasy.mf2.api.heating.IHotItem;
-import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.helpers.PlayerStorage;
-import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
@@ -201,7 +197,7 @@ public class TileEntityAnvilMF extends TileEntityStation
                 }
                 if (qualityBalance >= 1.0F || qualityBalance <= -1.0F) {
                     // The ruined work is paid for and gone: this hit does not go on to finish the next one
-                    ruinCraft();
+                    ruinCraft(user);
                     updateCraftingData();
                     return true;
                 }
@@ -225,9 +221,11 @@ public class TileEntityAnvilMF extends TileEntityStation
         saveLater();
     }
 
-    private void ruinCraft() {
-        boolean paid = payGrid(project, value -> resetRecipe = value);
+    private void ruinCraft(EntityPlayer smith) {
+        List<ItemStack> returns = new ArrayList<>();
+        boolean paid = payGrid(project, value -> resetRecipe = value, returns);
         resetWork();
+        returnContainers(smith, returns);
         if (!paid) return;
         worldObj.playSoundEffect(xCoord + 0.5, yCoord + 0.8, zCoord + 0.5, "random.break", 1.0F, 0.8F);
     }
@@ -257,8 +255,9 @@ public class TileEntityAnvilMF extends TileEntityStation
                     project.require(MFRecipeKeys.HOT_OUTPUT, false));
             Skill skill = skillUsed;
             int xp = (int) (project.require(MFRecipeKeys.TIME, 0F) / 10F / (1.0F + getAbsoluteBalance())) + 1;
-            if (payGrid(project, value -> resetRecipe = value, returns)) {
-                placeResult(result);
+            ItemStack finished = AnvilFinish.stack(this, output, result);
+            if (finished != null && payGrid(project, value -> resetRecipe = value, returns)) {
+                inventory[getSizeInventory() - 1] = finished;
                 if (skill != null) skill.addXP(lastHit, xp);
                 if (forge != null) {
                     forge.dragonHeartPower = 0;
@@ -271,27 +270,13 @@ public class TileEntityAnvilMF extends TileEntityStation
         }
         resetWork();
         updateCraftingData();
-        for (ItemStack stack : returns) {
-            PlayerStorage.insert(lastHit, stack);
-            if (stack.stackSize > 0) StationReturns.drop(this, stack);
-        }
+        returnContainers(lastHit, returns);
     }
 
-    private void placeResult(ItemStack result) {
-        int outputSlot = getSizeInventory() - 1;
-
-        if (inventory[outputSlot] == null || SpecialForging.getItemDesign(inventory[outputSlot]) != null) {
-            inventory[outputSlot] = result;
-        } else {
-            if (SafeStacks.sameKind(inventory[outputSlot], result)) {
-                if (inventory[outputSlot].stackSize + result.stackSize <= getStackSize(inventory[outputSlot])) {
-                    inventory[outputSlot].stackSize += result.stackSize;
-                } else {
-                    StationReturns.drop(this, result);
-                }
-            } else {
-                StationReturns.drop(this, result);
-            }
+    private void returnContainers(EntityPlayer smith, List<ItemStack> returns) {
+        for (ItemStack stack : returns) {
+            PlayerStorage.insert(smith, stack);
+            if (stack.stackSize > 0) StationReturns.drop(this, stack);
         }
     }
 
@@ -359,35 +344,12 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     private boolean canFitResult(ItemStack result) {
-        ItemStack resSlot = inventory[getSizeInventory() - 1];
-        if (resSlot != null && result != null) {
-            String design = SpecialForging.getItemDesign(resSlot);
-            if (design != null) {
-                return resSlot.stackSize == 1 && SpecialForging.getSpecialCraft(design, result) != null;
-            }
-            int maxStack = getStackSize(resSlot);
-            if (resSlot.stackSize + result.stackSize > maxStack) {
-                return false;
-            }
-            if (resSlot.getItem() instanceof IHotItem) {
-                ItemStack heated = Heatable.getItem(resSlot);
-                if (heated != null) {
-                    resSlot = heated;
-                }
-            }
-            return SafeStacks.sameKind(resSlot, result);
+        ItemStack output = inventory[getSizeInventory() - 1];
+        String design = SpecialForging.getItemDesign(output);
+        if (design != null) {
+            return output.stackSize == 1 && SpecialForging.getSpecialCraft(design, result) != null;
         }
-        return true;
-    }
-
-    private int getStackSize(ItemStack slot) {
-        if (slot == null) return 0;
-
-        if (slot.getItem() instanceof IHotItem) {
-            ItemStack held = Heatable.getItem(slot);
-            if (held != null) return held.getMaxStackSize();
-        }
-        return slot.getMaxStackSize();
+        return AnvilFinish.stack(this, output, AnvilFinish.heat(this, result, outputHot)) != null;
     }
 
     // CRAFTING CODE
@@ -619,13 +581,13 @@ public class TileEntityAnvilMF extends TileEntityStation
     }
 
     public void upset(EntityPlayer user) {
-        if (worldObj.isRemote || user == null || PlayerModeHelper.isSpectator(user) || progress <= 0) return;
+        if (!canWorkHere(user) || worldObj.isRemote || progress <= 0) return;
         refreshProject();
         if (progress > 0 && canCraft()) {
             Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, 0.75F);
             progress -= progressMax / 10F;
             saveLater();
-            if (progress < 0) ruinCraft();
+            if (progress < 0) ruinCraft(user);
         }
         syncData();
     }

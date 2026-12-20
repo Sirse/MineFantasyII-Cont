@@ -484,9 +484,7 @@ public class TileEntityForge extends TileEntityStation implements IBasicMetre, I
             if (SafeStacks.sameKind(hot, held) && contents.stackSize
                     < Math.min(hot.getMaxStackSize(), Math.min(contents.getMaxStackSize(), getInventoryStackLimit()))) {
                 // The new piece comes in at the air's heat, not the stack's: the stack takes their average
-                int count = contents.stackSize;
-                float cold = getAmbientTemperature();
-                ItemHeated.setTemp(contents, Math.round((ItemHeated.getTemp(contents) * count + cold) / (count + 1)));
+                ItemHeated.mixHeat(contents, getAmbientTemperature(), 1);
                 contents.stackSize++;
                 markDirty();
                 return true;

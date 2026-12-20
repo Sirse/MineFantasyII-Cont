@@ -101,6 +101,12 @@ public class ItemHeated extends Item implements IHotItem {
         return Heatable.getItem(item);
     }
 
+    /** Mix the heat of two batches before changing the stack size. */
+    public static void mixHeat(ItemStack stack, double incomingTemp, int count) {
+        double total = (double) getTemp(stack) * stack.stackSize + incomingTemp * count;
+        setTemp(stack, (int) Math.round(total / (stack.stackSize + count)));
+    }
+
     public static void setTemp(ItemStack item, int heat) {
         NBTTagCompound nbt = getNBT(item);
 
