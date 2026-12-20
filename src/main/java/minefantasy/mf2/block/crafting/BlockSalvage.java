@@ -1,7 +1,6 @@
 package minefantasy.mf2.block.crafting;
 
 import java.util.List;
-import java.util.Random;
 
 import net.minecraft.block.Block;
 import net.minecraft.block.material.Material;
@@ -31,7 +30,7 @@ public class BlockSalvage extends Block {
     protected float dropLevel;
     protected IIcon top, side, bottom;
     private String type;
-    private Random rand = new Random();
+    private static final int BATCH_LIMIT = 4;
 
     public BlockSalvage(String name, float dropLevel) {
         super(Material.wood);
@@ -85,20 +84,20 @@ public class BlockSalvage extends Block {
         if (world.isRemote || PlayerModeHelper.isSpectator(user)) {
             return true;
         }
-        EntityItem source = getDrop(world, x, y, z);
+        AxisAlignedBB box = AxisAlignedBB.getBoundingBox(x + 0.1D, y + 1D, z + 0.1D, x + 0.9D, y + 1.5D, z + 0.9D);
+        EntityItem source = getDrop(world, box);
         if (source == null || user.isSwingInProgress) return false;
-        int amount = Math.min(source.getEntityItem().stackSize, 4);
-        for (int i = 0; i < amount && !source.isDead; i++) {
-            ItemStack before = source.getEntityItem().copy();
-            List<ItemStack> parts = salvageItem(world, user, before.copy(), x, y, z);
-            if (parts == null || source.isDead || !ItemStack.areItemStacksEqual(before, source.getEntityItem())) break;
+        ItemStack before = source.getEntityItem().copy();
+        for (int i = 0; i < BATCH_LIMIT && matches(source, box, before); i++) {
+            List<ItemStack> parts = salvageItem(world, user, before, x, y, z);
+            if (parts == null || !matches(source, box, before) || world.getBlock(x, y, z) != this) break;
             if (before.stackSize == 1) {
                 source.setDead();
                 AmmoMechanicsMF.dropAmmo(world, before, x + 0.5D, y + 1.25D, z + 0.5D);
                 AmmoMechanicsMF.dropAmmoCrate(world, before, x + 0.5D, y + 1.25D, z + 0.5D);
             } else {
                 --before.stackSize;
-                source.setEntityItemStack(before);
+                source.setEntityItemStack(before.copy());
             }
             for (ItemStack part : parts) {
                 StationReturns.drop(world, x + 0.5D, y + 1.25D, z + 0.5D, part, 10);
@@ -127,8 +126,12 @@ public class BlockSalvage extends Block {
         return Salvage.salvage(user, junk, dropLevel * getPlayerDropLevel(user) * modifier);
     }
 
-    private EntityItem getDrop(World world, int x, int y, int z) {
-        AxisAlignedBB box = AxisAlignedBB.getBoundingBox(x + 0.1D, y + 1D, z + 0.1D, x + 0.9D, y + 1.5D, z + 0.9D);
+    private static boolean matches(EntityItem source, AxisAlignedBB box, ItemStack expected) {
+        return !source.isDead && source.boundingBox.intersectsWith(box)
+                && ItemStack.areItemStacksEqual(expected, source.getEntityItem());
+    }
+
+    private EntityItem getDrop(World world, AxisAlignedBB box) {
         List<EntityItem> drops = world.getEntitiesWithinAABB(EntityItem.class, box);
         for (EntityItem drop : drops) {
             if (!drop.isDead && drop.getEntityItem().stackSize > 0) return drop;

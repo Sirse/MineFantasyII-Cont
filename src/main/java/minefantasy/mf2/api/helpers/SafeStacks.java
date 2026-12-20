@@ -34,17 +34,22 @@ public final class SafeStacks {
         return stack;
     }
 
+    /** Isolate one unit before passing it to an item hook. */
+    public static ItemStack single(ItemStack stack) {
+        if (stack == null || stack.getItem() == null || stack.stackSize <= 0) return null;
+        ItemStack unit = stack.copy();
+        unit.stackSize = 1;
+        return unit;
+    }
+
     /**
      * The container one used item leaves behind, as a stack of its own. Another mod's item may return null, an empty or
      * oversized stack, or a stack it keeps and hands out again; whatever it does, one used item gives back one
      * container the caller owns.
      */
     public static ItemStack containerOf(ItemStack used) {
-        if (used == null || used.getItem() == null) {
-            return null;
-        }
-        ItemStack single = used.copy();
-        single.stackSize = 1;
+        ItemStack single = single(used);
+        if (single == null) return null;
         // The item may leave a container only in some states; it says so here, not by what getContainerItem returns
         if (!single.getItem().hasContainerItem(single)) {
             return null;

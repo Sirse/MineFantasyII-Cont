@@ -14,6 +14,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraftforge.oredict.OreDictionary;
 
 import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.RecipeChecks;
@@ -67,9 +68,7 @@ public final class Salvage {
             ItemStack normalized = normalizeInput(input);
             List<ItemStack> parts = new ArrayList<>();
             for (Object component : components) {
-                ItemStack part = component instanceof ItemStack ? ((ItemStack) component).copy()
-                        : component instanceof Item ? new ItemStack((Item) component)
-                                : component instanceof Block ? new ItemStack((Block) component) : null;
+                ItemStack part = copyPart(component);
                 if (part == null || part.getItem() == null) {
                     throw new IllegalArgumentException("Not a salvage part: " + component);
                 }
@@ -226,7 +225,8 @@ public final class Salvage {
     }
 
     public static List<ItemStack> salvage(EntityPlayer user, ItemStack item, float dropRate) {
-        Object[] entryList = getSalvage(item);
+        item = SafeStacks.single(item);
+        Object[] entryList = getSalvage(item, 0);
         if (entryList == null) {
             return null;
         }
@@ -234,53 +234,34 @@ public final class Salvage {
         if (item.isItemDamaged()) {
             durability = (float) (item.getMaxDamage() - item.getItemDamage()) / (float) item.getMaxDamage();
         }
-        float chanceModifier = 1.25F;// 80% Succcess rate
-        float chance = dropRate * durability;// Modifier for skill and durability
-
-        return dropItems(item, user, entryList, chanceModifier, chance);
-    }
-
-    private static List<ItemStack> dropItems(ItemStack mainItem, EntityPlayer user, Object[] entryList,
-            float chanceModifier, float chance) {
-        List<ItemStack> items = new ArrayList<ItemStack>();
+        float chance = dropRate * durability;
+        if (!Float.isFinite(chance)) return null;
+        List<ItemStack> items = new ArrayList<>();
         for (Object entry : entryList) {
-            ItemStack stack = null;
-            if (entry instanceof Item) {
-                stack = new ItemStack((Item) entry);
-            } else if (entry instanceof Block) {
-                stack = new ItemStack((Block) entry);
-            } else if (entry instanceof ItemStack) {
-                stack = (ItemStack) entry;
-            }
-            if (stack != null) {
-                items = dropItemStack(mainItem, user, items, stack, chanceModifier, chance);
+            ItemStack part = entry instanceof ItemStack ? (ItemStack) entry : copyPart(entry);
+            if (part == null || part.getItem() == null) continue;
+            for (int i = 0; i < part.stackSize; i++) {
+                if (random.nextFloat() * 1.25F >= chance) continue;
+                ItemStack unit = SafeStacks.single(part);
+                if (unit.getItem() instanceof ISalvageDrop
+                        && !((ISalvageDrop) unit.getItem()).canSalvage(user, unit.copy()))
+                    continue;
+                items.add(CustomToolHelper.tryDeconstruct(unit, item));
             }
         }
         return items;
     }
 
-    private static List<ItemStack> dropItemStack(ItemStack mainItem, EntityPlayer user, List<ItemStack> items,
-            ItemStack entry, float chanceModifier, float chance) {
-        for (int a = 0; a < entry.stackSize; a++) {
-            if (random.nextFloat() * chanceModifier < chance) {
-                boolean canSalvage = true;
-                if (entry.getItem() instanceof ISalvageDrop) {
-                    canSalvage = ((ISalvageDrop) entry.getItem()).canSalvage(user, entry);
-                }
-                if (canSalvage) {
-                    ItemStack newitem = entry.copy();
-                    newitem.stackSize = 1;
-                    newitem = CustomToolHelper.tryDeconstruct(newitem, mainItem);
-                    items.add(newitem);
-                }
-            }
-        }
-        return items;
+    private static ItemStack copyPart(Object component) {
+        if (component instanceof ItemStack) return ((ItemStack) component).copy();
+        if (component instanceof Item) return new ItemStack((Item) component);
+        if (component instanceof Block) return new ItemStack((Block) component);
+        return null;
     }
 
     /** The parts an item salvages into (fresh copies), or null. */
     public static Object[] getSalvage(ItemStack item) {
-        return getSalvage(item, 0);
+        return getSalvage(SafeStacks.single(item), 0);
     }
 
     private static Object[] getSalvage(ItemStack item, int depth) {
@@ -295,9 +276,13 @@ public final class Salvage {
             }
         }
         if (item.getItem() instanceof ISpecialSalvage) {
-            Object[] special = ((ISpecialSalvage) item.getItem()).getSalvage(item);
+            Object[] special = ((ISpecialSalvage) item.getItem()).getSalvage(item.copy());
             if (special != null) {
-                return special;
+                Object[] parts = special.clone();
+                for (int i = 0; i < parts.length; i++) {
+                    if (parts[i] instanceof ItemStack) parts[i] = ((ItemStack) parts[i]).copy();
+                }
+                return parts;
             }
         }
         for (RecipeEntry<SalvageRecipe> entry : candidates) {

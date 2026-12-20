@@ -204,6 +204,71 @@ public class WorldProcessTest {
         helper.succeed();
     }
 
+    private static final class SpecialParts extends Item implements minefantasy.mf2.api.crafting.ISpecialSalvage {
+
+        final ItemStack shared = new ItemStack(ore, 2);
+
+        @Override
+        public Object[] getSalvage(ItemStack item) {
+            assertEquals(1, item.stackSize);
+            item.stackSize = 0;
+            return new Object[] { shared };
+        }
+    }
+
+    @GameTest
+    public static void specialSalvageIsolatesTheInputAndSharedParts(GameTestHelper helper) {
+        SpecialParts special = new SpecialParts();
+        ItemStack source = new ItemStack(special, 4);
+        Object[] parts = Salvage.getSalvage(source);
+        ((ItemStack) parts[0]).stackSize = 42;
+        assertEquals(4, source.stackSize);
+        assertEquals(2, special.shared.stackSize);
+        source.stackSize = 0;
+        assertNull(Salvage.getSalvage(source));
+        helper.succeed();
+    }
+
+    public static final class ReplaceSource {
+
+        EntityItem source;
+        boolean replaced;
+
+        @SubscribeEvent
+        public void onDrop(EntityJoinWorldEvent event) {
+            if (!replaced && event.entity instanceof EntityItem
+                    && ((EntityItem) event.entity).getEntityItem().getItem() == ore) {
+                replaced = true;
+                source.setEntityItemStack(new ItemStack(blade));
+            }
+        }
+    }
+
+    @GameTest
+    public static void salvageStopsWhenAPayoutReplacesTheSource(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            salvageRecipes();
+            helper.setBlock(1, 1, 1, BlockListMF.salvage_basic);
+            TestPos at = helper.absolute(1, 1, 1);
+            FakePlayer smith = holding(helper, new ItemStack(new SalvageSaw()));
+            ReplaceSource watch = new ReplaceSource();
+            watch.source = new EntityItem(world(), at.x() + .5, at.y() + 1.1, at.z() + .5, new ItemStack(bar, 2));
+            world().spawnEntityInWorld(watch.source);
+            try (Overrides ignored = new Overrides().listen(watch)) {
+                BlockListMF.salvage_basic.onBlockActivated(world(), at.x(), at.y(), at.z(), smith, 1, 0, 0, 0);
+            }
+            assertTrue(watch.replaced);
+            assertFalse(watch.source.isDead);
+            assertSame(blade, watch.source.getEntityItem().getItem());
+            assertEquals(3, dropped(ore));
+            assertEquals(0, dropped(bar));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
+    }
+
     public static final class RejectPayout {
 
         final TestPos at;
