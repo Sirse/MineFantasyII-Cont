@@ -3,34 +3,28 @@ package minefantasy.mf2.block.crafting;
 import java.util.Random;
 
 import net.minecraft.block.Block;
-import net.minecraft.block.material.Material;
 import net.minecraft.client.renderer.texture.IIconRegister;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Blocks;
 import net.minecraft.tileentity.TileEntity;
-import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.IIcon;
-import net.minecraft.util.StatCollector;
 import net.minecraft.world.World;
-import net.minecraftforge.common.util.ForgeDirection;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import minefantasy.mf2.MineFantasyII;
-import minefantasy.mf2.api.knowledge.ResearchLogic;
-import minefantasy.mf2.block.basic.BlockStation;
+import minefantasy.mf2.api.knowledge.InformationBase;
 import minefantasy.mf2.block.tileentity.TileEntityBombBench;
 import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
 
-public class BlockBombBench extends BlockStation<TileEntityBombBench> {
+public class BlockBombBench extends BlockAssemblyBench<TileEntityBombBench> {
 
     public static int bomb_RI = 102;
     private Random rand = new Random();
 
     public BlockBombBench() {
-        super(Material.wood, TileEntityBombBench.class);
+        super(TileEntityBombBench.class);
         GameRegistry.registerBlock(this, "MF_BombCrafter");
         setBlockName("bombBench");
         this.setStepSound(Block.soundTypeStone);
@@ -50,34 +44,14 @@ public class BlockBombBench extends BlockStation<TileEntityBombBench> {
         return false;
     }
 
-    /**
-     * Called upon block activation (right click on the block.)
-     */
     @Override
-    public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
-            float yOffset, float zOffset) {
-        if (!ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs)) {
-            if (world.isRemote)
-                user.addChatMessage(new ChatComponentText(StatCollector.translateToLocal("knowledge.unknownUse")));
-            return false;
-        }
-        TileEntityBombBench tile = getTile(world, x, y, z);
-        if (tile != null && (world.isAirBlock(x, y + 1, z) || !world.isSideSolid(x, y + 1, z, ForgeDirection.DOWN))) {
-            if (side != 1 || !tile.tryCraft(user, false) && !world.isRemote) {
-                user.openGui(MineFantasyII.instance, 0, world, x, y, z);
-            }
-        }
-        return true;
+    protected InformationBase research() {
+        return KnowledgeListMF.bombs;
     }
 
     @Override
-    public void onBlockClicked(World world, int x, int y, int z, EntityPlayer user) {
-        if (ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs)) {
-            TileEntityBombBench tile = getTile(world, x, y, z);
-            if (tile != null) {
-                tile.tryCraft(user, false);
-            }
-        }
+    protected boolean assemble(TileEntityBombBench bench, EntityPlayer user) {
+        return bench.tryCraft(user, false);
     }
 
     @Override

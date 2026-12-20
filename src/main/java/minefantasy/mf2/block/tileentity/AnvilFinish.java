@@ -1,6 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemArmor;
 import net.minecraft.item.ItemStack;
@@ -15,7 +14,6 @@ import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.entity.EntityItemUnbreakable;
 import minefantasy.mf2.item.armour.ItemArmourMF;
 import minefantasy.mf2.item.heatable.ItemHeated;
-import minefantasy.mf2.mechanics.PlayerTickHandlerMF;
 
 /**
  * What an anvil makes of the product once the work is done: dragonforged or special designs, the colour and wear of
@@ -26,8 +24,8 @@ final class AnvilFinish {
     private AnvilFinish() {}
 
     /** The finished item for the product, as the grid and the hits on the anvil leave it. */
-    static ItemStack finish(TileEntityAnvilMF anvil, ItemStack product, String smith, boolean hotOutput) {
-        ItemStack result = specials(anvil, product, smith);
+    static ItemStack finish(TileEntityAnvilMF anvil, ItemStack product, String smith, Item dragon, boolean hotOutput) {
+        ItemStack result = specials(anvil, product, dragon);
         if (result.getItem() instanceof ItemArmourMF) {
             result = armour(anvil, result);
         }
@@ -64,18 +62,9 @@ final class AnvilFinish {
         return result;
     }
 
-    private static ItemStack specials(TileEntityAnvilMF anvil, ItemStack result, String smith) {
+    private static ItemStack specials(TileEntityAnvilMF anvil, ItemStack result, Item dragon) {
         boolean isTool = result.getMaxStackSize() == 1 && result.isItemStackDamageable();
-        EntityPlayer player = anvil.getWorldObj().getPlayerEntityByName(smith);
-
-        Item dragon = SpecialForging.getDragonCraft(result);
-        TileEntityForge forge = dragon != null ? anvil.heartedForge(player) : null;
-        if (forge != null) {
-            // DRAGONFORGE: one heart per craft, however many forges nearby hold one
-            forge.dragonHeartPower = 0;
-            anvil.getWorldObj().createExplosion(player, forge.xCoord, forge.yCoord, forge.zCoord, 1F, false);
-            PlayerTickHandlerMF.spawnDragon(player);
-            PlayerTickHandlerMF.addDragonEnemyPts(player, 2);
+        if (dragon != null) {
             result = retype(result, dragon);
         } else {
             ItemStack design = anvil.getStackInSlot(anvil.getSizeInventory() - 1);

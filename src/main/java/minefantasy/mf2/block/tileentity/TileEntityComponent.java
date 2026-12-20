@@ -30,6 +30,8 @@ public class TileEntityComponent extends TileEntityShown {
     }
 
     public void interact(EntityPlayer user, ItemStack held, boolean leftClick) {
+        if (worldObj.isRemote) return;
+        int before = stackSize;
         if (item != null && stackSize > 0) {
             if (leftClick)// Take
             {
@@ -61,6 +63,7 @@ public class TileEntityComponent extends TileEntityShown {
                 }
             }
         }
+        if (stackSize != before && stackSize > 0) markDirty();
         checkStack();
         syncData();
     }

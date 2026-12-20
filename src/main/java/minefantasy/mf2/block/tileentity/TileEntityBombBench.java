@@ -1,9 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Random;
-
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.init.Items;
 import net.minecraft.item.Item;
@@ -15,10 +11,8 @@ import minefantasy.mf2.api.crafting.IBasicMetre;
 import minefantasy.mf2.api.crafting.engineer.IBombComponent;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
-import minefantasy.mf2.api.recipe.CraftInventory;
 import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.RecipeId;
-import minefantasy.mf2.api.rpg.SkillList;
 import minefantasy.mf2.item.gadget.ItemBomb;
 import minefantasy.mf2.item.gadget.ItemExplodingArrow;
 import minefantasy.mf2.item.list.ToolListMF;
@@ -28,11 +22,10 @@ import minefantasy.mf2.network.NetworkUtils;
 public class TileEntityBombBench extends TileEntityStation implements IBasicMetre {
 
     public float progress;
-    public float maxProgress = 25F;
+    public float maxProgress = GridProject.ASSEMBLY_TIME;
     public boolean hasRecipe;
     private ItemStack[] inv = new ItemStack[6];
-    private Random rand = new Random();
-    private int ticksExisted;
+    private final CraftState craft = new CraftState();
 
     public static boolean isMatch(ItemStack item, String type) {
         String component = getComponentType(item);
@@ -55,7 +48,6 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
 
     @Override
     public void updateEntity() {
-        ++ticksExisted;
         if (worldObj.isRemote) {
             return;
         }
@@ -70,41 +62,28 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
             NetworkUtils.afterBlockUse(user);
             return true;
         }
+        if (!pressUsed && !"spanner".equalsIgnoreCase(ToolHelper.getCrafterTool(user.getHeldItem()))) return false;
+        if (worldObj.isRemote) return findResult() != null;
+        CraftPlan plan = refreshProject();
+        if (plan == null) return false;
+        progress = GridProject.assemble(this, user, plan, progress, maxProgress, pressUsed, 2);
+        return true;
+    }
+
+    @Override
+    public void onInventoryChanged() {
+        if (worldObj != null && !worldObj.isRemote) refreshProject();
+    }
+
+    private CraftPlan refreshProject() {
         ItemStack result = findResult();
-        hasRecipe = result != null;
-
-        if (result == null) {
-            progress = 0F;
-        } else if ((pressUsed || ToolHelper.getCrafterTool(user.getHeldItem()).equalsIgnoreCase("spanner"))) {
-            if (!pressUsed && user.getHeldItem() != null) {
-                worldObj.playSoundEffect(
-                        xCoord + 0.5,
-                        yCoord,
-                        zCoord + 0.5,
-                        "minefantasy2:block.twistbolt",
-                        0.25F,
-                        1.0F);
-                ToolHelper.wearCrafterTool(user);
-            }
-            float efficiency = pressUsed ? maxProgress : ToolHelper.getCrafterEfficiency(user.getHeldItem());
-
-            if (!pressUsed && user.swingProgress > 0 && user.swingProgress <= 1.0) {
-                efficiency *= (0.5F - user.swingProgress);
-            }
-
-            if (!worldObj.isRemote) {
-                progress += efficiency;
-            }
-            if ((progress >= maxProgress && craftItem(result))) {
-                worldObj.playSoundEffect(xCoord + 0.5, yCoord, zCoord + 0.5, "random.door_open", 0.35F, 0.5F);
-                progress = 0;
-                if (user != null) {
-                    SkillList.engineering.addXP(user, 2);
-                }
-            }
-            return true;
+        CraftPlan plan = result == null ? null : assembly(result);
+        if (!craft.follow(plan) && progress != 0) {
+            progress = 0;
+            saveLater();
         }
-        return false;
+        hasRecipe = plan != null;
+        return plan;
     }
 
     /**
@@ -138,7 +117,7 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
      * Takes one of each component and puts the result into the output, the components' containers into the spare slot;
      * all of it or nothing, if the output is taken by something else or a component is no longer there.
      */
-    private boolean craftItem(ItemStack result) {
+    private CraftPlan assembly(ItemStack result) {
         boolean isArrow = isMatch(0, "arrow") || isMatch(0, "bolt");
         CraftPlan.Builder plan = CraftPlan.builder(ASSEMBLY, 0, OUTPUT_SLOT).returns(SPARE_SLOT);
         for (int slot = 0; slot < 4; slot++) {
@@ -147,14 +126,7 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
                 plan.consume(slot, part, 1, part, null);
             }
         }
-        List<ItemStack> spill = new ArrayList<>();
-        if (!plan.output(result).build().apply(CraftInventory.of(this), spill)) {
-            return false;
-        }
-        for (ItemStack stack : spill) {
-            InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, stack);
-        }
-        return true;
+        return plan.output(result).build();
     }
 
     public void syncData() {
@@ -163,6 +135,7 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
 
     private ItemStack findResult() {
         boolean isArrow = isMatch(0, "arrow") || isMatch(0, "bolt");
+        if (inv[2] != null && !isMatch(2, "filling")) return null;
         if (!isMatch(1, "powder") || (!isArrow && !isMatch(3, "fuse"))) {
             return null;
         }
@@ -263,8 +236,9 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
         super.readFromNBT(nbt);
 
         inv = InventorySlots.read(nbt, "Items", inv.length);
-        progress = nbt.getFloat("progress");
-        maxProgress = nbt.getFloat("maxProgress");
+        craft.read(nbt);
+        maxProgress = GridProject.ASSEMBLY_TIME;
+        progress = GridProject.assemblyProgress(nbt);
         hasRecipe = nbt.getBoolean("hasRecipe");
     }
 
@@ -273,6 +247,7 @@ public class TileEntityBombBench extends TileEntityStation implements IBasicMetr
         super.writeToNBT(nbt);
 
         InventorySlots.write(nbt, "Items", inv);
+        craft.write(nbt);
         nbt.setFloat("progress", progress);
         nbt.setFloat("maxProgress", maxProgress);
         nbt.setBoolean("hasRecipe", hasRecipe);

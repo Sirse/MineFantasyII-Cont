@@ -41,7 +41,6 @@ public class TileEntityCarpenterMF extends TileEntityStation
     private int ticksExisted;
     private ContainerCarpenterMF syncCarpenter;
     private InventoryCrafting craftMatrix;
-    private String lastPlayerHit = "";
     private String toolTypeRequired = ToolHelper.HANDS;
     private String craftSound = "step.wood";
     private String researchRequired = "";
@@ -122,6 +121,7 @@ public class TileEntityCarpenterMF extends TileEntityStation
                 updateCraftingData();
             }
             if (!canCraft() && ticksExisted > 1) {
+                if (progress != 0 || progressMax != 0) saveLater();
                 progress = progressMax = 0;
                 this.recipe = null;
             }
@@ -153,18 +153,14 @@ public class TileEntityCarpenterMF extends TileEntityStation
                 Sounds.at(this, getUseSound(), 1.0F, 1.0F);
                 float efficiency = ToolHelper.getCrafterEfficiency(user.getHeldItem());
 
-                if (user.swingProgress > 0 && user.swingProgress <= 1.0) {
-                    efficiency *= (0.5F - user.swingProgress);
-                }
-
-                progress += Math.max(0.2F, efficiency);
+                progress += GridProject.hit(user, efficiency);
+                saveLater();
                 if (progress >= progressMax) {
                     craftItem(user);
                 }
             } else {
                 Sounds.at(this, "step.stone", 1.25F, 1.5F);
             }
-            lastPlayerHit = user.getCommandSenderName();
             updateCraftingData();
             return true;
         }
@@ -191,40 +187,18 @@ public class TileEntityCarpenterMF extends TileEntityStation
             return;
         }
         if (this.canCraft()) {
-            addXP(user);
             ItemStack result = project.getProduct();
             if (result != null && result.getItem() instanceof ItemArmourMF) {
                 result = modifyArmour(result);
             }
-            // The grid pays first: nothing is produced if it no longer holds what the project takes
-            if (!payGrid()) {
-                onInventoryChanged();
-                progress = 0;
-                return;
-            }
-            int output = getOutputSlotNum();
-
-            if (this.inventory[output] == null) {
-                if (result.getMaxStackSize() == 1 && !lastPlayerHit.isEmpty()) {
-                    getNBT(result).setString("MF_CraftedByName", lastPlayerHit);
-                }
-                this.inventory[output] = result;
-            } else if (this.inventory[output].getItem() == result.getItem()
-                    && ItemStack.areItemStackTagsEqual(this.inventory[output], result)) {
-                        ItemStack outputStack = this.inventory[output];
-                        int max = outputStack.getMaxStackSize();
-                        int toAdd = Math.min(result.stackSize, max - outputStack.stackSize);
-                        if (toAdd > 0) {
-                            outputStack.stackSize += toAdd;
-                        }
-                        if (result.stackSize > toAdd) {
-                            ItemStack overflow = result.copy();
-                            overflow.stackSize = result.stackSize - toAdd;
-                            InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, overflow);
-                        }
-                    } else {
-                        InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, result);
-                    }
+            GridProject.finishBench(
+                    this,
+                    project,
+                    value -> resetRecipe = value,
+                    result,
+                    getOutputSlotNum(),
+                    user,
+                    skillUsed);
         }
         onInventoryChanged();
         progress = 0;
@@ -263,13 +237,6 @@ public class TileEntityCarpenterMF extends TileEntityStation
             item.func_82813_b(result, colour);
         }
         return result;
-    }
-
-    private NBTTagCompound getNBT(ItemStack item) {
-        if (!item.hasTagCompound()) {
-            item.setTagCompound(new NBTTagCompound());
-        }
-        return item.getTagCompound();
     }
 
     public void syncData() {
@@ -316,24 +283,6 @@ public class TileEntityCarpenterMF extends TileEntityStation
 
     public int getCarpenterTierNeeded() {
         return this.CarpenterTierRequired;
-    }
-
-    /** Takes what the project owes from the grid; containers go back to their slot, the return slots, the floor. */
-    private boolean payGrid() {
-        return payGrid(project, value -> resetRecipe = value);
-    }
-
-    private boolean canFitResult(ItemStack result) {
-        ItemStack resSlot = inventory[getOutputSlotNum()];
-        if (resSlot != null && result != null) {
-            if (!resSlot.isItemEqual(result) || !ItemStack.areItemStackTagsEqual(resSlot, result)) {
-                return false;
-            }
-            if (resSlot.stackSize + result.stackSize > resSlot.getMaxStackSize()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // CRAFTING CODE
@@ -461,6 +410,7 @@ public class TileEntityCarpenterMF extends TileEntityStation
             boolean carriesOn = craft.follow(project);
             if (progress > 0 && (!canCraft() || !carriesOn)) {
                 progress = 0;
+                saveLater();
             }
             if (progress > progressMax) progress = progressMax - 1;
             syncData();
@@ -494,7 +444,7 @@ public class TileEntityCarpenterMF extends TileEntityStation
 
     public boolean canCraft() {
         if (progressMax > 0 && recipe instanceof ItemStack) {
-            return this.canFitResult(recipe);
+            return this.canFitOutput(getOutputSlotNum(), recipe);
         }
         return false;
     }
@@ -524,13 +474,6 @@ public class TileEntityCarpenterMF extends TileEntityStation
             return true;
         }
         return ResearchLogic.hasInfoUnlocked(user, getResearchNeeded());
-    }
-
-    private void addXP(EntityPlayer smith) {
-        if (skillUsed != null) {
-            float baseXP = project.require(MFRecipeKeys.TIME, 0F) / 10F;
-            skillUsed.addXP(smith, (int) baseXP + 1);
-        }
     }
 
     // region client sync: the server shows the project; its packets and container fill these on the client

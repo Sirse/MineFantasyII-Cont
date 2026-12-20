@@ -17,21 +17,38 @@ public class TileEntityBombPress extends TileEntityShown {
         prevAnimation = animation;
         if (worldObj.isBlockIndirectlyGettingPowered(xCoord, yCoord, zCoord)) {
             if (animation <= 0) {
-                use(null);
+                if (!worldObj.isRemote) use(null);
             }
+            if (animation != 1F && !worldObj.isRemote) markDirty();
             animation = 1.0F;
         } else {
             if (animation > 0) {
-                animation -= 0.05F;
+                animation = Math.max(0F, animation - 0.05F);
+                if (!worldObj.isRemote) worldObj.markTileEntityChunkModified(xCoord, yCoord, zCoord, this);
             }
         }
     }
 
+    @Override
+    public void writeToNBT(NBTTagCompound nbt) {
+        super.writeToNBT(nbt);
+        nbt.setFloat("Press", animation);
+    }
+
+    @Override
+    public void readFromNBT(NBTTagCompound nbt) {
+        super.readFromNBT(nbt);
+        show(nbt);
+        prevAnimation = animation;
+    }
+
     public void use(EntityPlayer user) {
+        if (worldObj.isRemote || animation > 0) return;
         TileEntityBombBench under = Tiles.get(worldObj, xCoord, yCoord - 1, zCoord, TileEntityBombBench.class);
-        if (animation <= 0 && under != null) {
-            under.tryCraft(user, true);
+        if (under != null) {
             animation = 1.0F;
+            markDirty();
+            under.tryCraft(user, true);
             Sounds.at(this, "tile.piston.out", 1.0F, 0.75F);
             syncAnimation();
         }
@@ -46,6 +63,7 @@ public class TileEntityBombPress extends TileEntityShown {
 
     @Override
     public void show(NBTTagCompound state) {
-        animation = Math.max(0F, state.getFloat("Press"));
+        float value = state.getFloat("Press");
+        animation = Float.isFinite(value) ? Math.min(1F, Math.max(0F, value)) : 0F;
     }
 }

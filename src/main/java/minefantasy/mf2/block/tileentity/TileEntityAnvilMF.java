@@ -6,6 +6,7 @@ import java.util.Random;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.inventory.InventoryCrafting;
+import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.tileentity.TileEntity;
@@ -19,6 +20,7 @@ import minefantasy.mf2.api.crafting.anvil.CraftingManagerAnvil;
 import minefantasy.mf2.api.crafting.exotic.SpecialForging;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.heating.IHotItem;
+import minefantasy.mf2.api.helpers.SafeStacks;
 import minefantasy.mf2.api.helpers.Sounds;
 import minefantasy.mf2.api.helpers.ToolHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
@@ -29,6 +31,7 @@ import minefantasy.mf2.api.recipe.RecipeId;
 import minefantasy.mf2.api.rpg.Skill;
 import minefantasy.mf2.container.ContainerAnvilMF;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
+import minefantasy.mf2.mechanics.PlayerTickHandlerMF;
 
 public class TileEntityAnvilMF extends TileEntityStation
         implements GridProject.Bench, CraftBench, IQualityBalance, Diagnosis.Source {
@@ -46,7 +49,6 @@ public class TileEntityAnvilMF extends TileEntityStation
     private int ticksExisted;
     private ContainerAnvilMF syncAnvil;
     private InventoryCrafting craftMatrix;
-    private String lastPlayerHit = "";
     private String toolTypeRequired = "hammer";
     private String researchRequired = "";
     private boolean outputHot = false;
@@ -148,6 +150,7 @@ public class TileEntityAnvilMF extends TileEntityStation
                 craftingDataDirty = false;
             }
             if (!canCraft() && ticksExisted > 1) {
+                if (progress != 0 || progressMax != 0) saveLater();
                 progress = progressMax = 0;
                 this.recipe = null;
             }
@@ -178,6 +181,7 @@ public class TileEntityAnvilMF extends TileEntityStation
 
             Requirements.Verdict verdict = verdict(user);
             if (verdict != null && verdict.allows() && canCraft()) {
+                saveLater();
                 float mod = 1.0F;
                 if (verdict.isToolWeak()) {
                     mod = 2.0F;
@@ -193,7 +197,6 @@ public class TileEntityAnvilMF extends TileEntityStation
                 if (qualityBalance >= 1.0F || qualityBalance <= -1.0F) {
                     // The ruined work is paid for and gone: this hit does not go on to finish the next one
                     ruinCraft();
-                    lastPlayerHit = user.getCommandSenderName();
                     updateCraftingData();
                     return true;
                 }
@@ -201,18 +204,13 @@ public class TileEntityAnvilMF extends TileEntityStation
                 Sounds.at(this, "minefantasy2:block.anvilsucceed", 0.25F, rightClick ? 1.2F : 1.0F);
                 float efficiency = ToolHelper.getCrafterEfficiency(user.getHeldItem()) * (rightClick ? 0.75F : 1.0F);
 
-                if (user.swingProgress > 0 && user.swingProgress <= 1.0) {
-                    efficiency *= (0.5F - user.swingProgress);
-                }
-
-                progress += Math.max(0.2F, efficiency);
+                progress += GridProject.hit(user, efficiency);
                 if (progress >= progressMax) {
                     craftItem(user);
                 }
             } else {
                 Sounds.at(this, "minefantasy2:block.anvilfail", 0.25F, 1.0F);
             }
-            lastPlayerHit = user.getCommandSenderName();
             updateCraftingData();
 
             return true;
@@ -240,13 +238,29 @@ public class TileEntityAnvilMF extends TileEntityStation
             return;
         }
         if (this.canCraft()) {
-            ItemStack result = AnvilFinish
-                    .finish(this, project.getProduct(), lastPlayerHit, project.require(MFRecipeKeys.HOT_OUTPUT, false));
-
-            addXP(lastHit);
-            // The grid pays first: nothing is produced if it no longer holds what the project takes
+            // Payment refreshes the grid, so capture the product, its heat and the skill first.
+            ItemStack product = project.getProduct();
+            ItemStack output = inventory[getSizeInventory() - 1];
+            Item dragon = SpecialForging.getItemDesign(output) == null ? SpecialForging.getDragonCraft(product) : null;
+            TileEntityForge forge = dragon == null ? null : heartedForge(lastHit);
+            ItemStack result = AnvilFinish.finish(
+                    this,
+                    product,
+                    lastHit.getCommandSenderName(),
+                    forge == null ? null : dragon,
+                    project.require(MFRecipeKeys.HOT_OUTPUT, false));
+            Skill skill = skillUsed;
+            int xp = (int) (project.require(MFRecipeKeys.TIME, 0F) / 10F / (1.0F + getAbsoluteBalance())) + 1;
             if (payGrid()) {
                 placeResult(result);
+                if (skill != null) skill.addXP(lastHit, xp);
+                if (forge != null) {
+                    forge.dragonHeartPower = 0;
+                    forge.saveLater();
+                    worldObj.createExplosion(lastHit, forge.xCoord, forge.yCoord, forge.zCoord, 1F, false);
+                    PlayerTickHandlerMF.spawnDragon(lastHit);
+                    PlayerTickHandlerMF.addDragonEnemyPts(lastHit, 2);
+                }
             }
         }
         onInventoryChanged();
@@ -261,26 +275,16 @@ public class TileEntityAnvilMF extends TileEntityStation
         if (inventory[outputSlot] == null || SpecialForging.getItemDesign(inventory[outputSlot]) != null) {
             inventory[outputSlot] = result;
         } else {
-            if (inventory[outputSlot].isItemEqual(result)
-                    && ItemStack.areItemStackTagsEqual(inventory[outputSlot], result)) {
+            if (SafeStacks.sameKind(inventory[outputSlot], result)) {
                 if (inventory[outputSlot].stackSize + result.stackSize <= getStackSize(inventory[outputSlot])) {
                     inventory[outputSlot].stackSize += result.stackSize;
                 } else {
-                    InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, result);
+                    StationReturns.drop(this, result);
                 }
             } else {
-                InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, result);
+                StationReturns.drop(this, result);
             }
         }
-    }
-
-    private void addXP(EntityPlayer smith) {
-        if (skillUsed == null) return;
-
-        float baseXP = project.require(MFRecipeKeys.TIME, 0F) / 10F;
-        baseXP /= (1.0F + getAbsoluteBalance());
-
-        skillUsed.addXP(smith, (int) baseXP + 1);
     }
 
     /**
@@ -354,6 +358,10 @@ public class TileEntityAnvilMF extends TileEntityStation
     private boolean canFitResult(ItemStack result) {
         ItemStack resSlot = inventory[getSizeInventory() - 1];
         if (resSlot != null && result != null) {
+            String design = SpecialForging.getItemDesign(resSlot);
+            if (design != null) {
+                return resSlot.stackSize == 1 && SpecialForging.getSpecialCraft(design, result) != null;
+            }
             int maxStack = getStackSize(resSlot);
             if (resSlot.stackSize + result.stackSize > maxStack) {
                 return false;
@@ -364,8 +372,7 @@ public class TileEntityAnvilMF extends TileEntityStation
                     resSlot = heated;
                 }
             }
-            return (resSlot.isItemEqual(result) && ItemStack.areItemStackTagsEqual(resSlot, result))
-                    || (SpecialForging.getItemDesign(resSlot) != null && resSlot.stackSize <= 1);
+            return SafeStacks.sameKind(resSlot, result);
         }
         return true;
     }
@@ -501,6 +508,7 @@ public class TileEntityAnvilMF extends TileEntityStation
             // Progress belongs to one project: another recipe, material, requirement or input starts over
             boolean carriesOn = craft.follow(project);
             if (progress > 0 && (!canCraft() || !carriesOn)) {
+                saveLater();
                 progress = 0;
                 reassignHitValues();
                 qualityBalance = 0;

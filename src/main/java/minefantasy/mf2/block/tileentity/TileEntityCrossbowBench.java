@@ -1,7 +1,5 @@
 package minefantasy.mf2.block.tileentity;
 
-import java.util.Random;
-
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -10,20 +8,21 @@ import net.minecraft.util.StatCollector;
 import minefantasy.mf2.api.crafting.IBasicMetre;
 import minefantasy.mf2.api.crafting.engineer.ICrossbowPart;
 import minefantasy.mf2.api.helpers.ToolHelper;
-import minefantasy.mf2.api.rpg.SkillList;
+import minefantasy.mf2.api.recipe.CraftPlan;
+import minefantasy.mf2.api.recipe.RecipeId;
 import minefantasy.mf2.item.list.ToolListMF;
 
 public class TileEntityCrossbowBench extends TileEntityStation implements IBasicMetre {
 
     public float progress;
-    public float maxProgress = 25F;
+    public float maxProgress = GridProject.ASSEMBLY_TIME;
     public boolean hasRecipe;
     /**
      * Stock, Head, Mod, Muzzle, Result
      */
     private ItemStack[] inv = new ItemStack[5];
-    private Random rand = new Random();
-    private int ticksExisted;
+    private static final RecipeId ASSEMBLY = RecipeId.of("minefantasy2", "crossbow_bench/assembly");
+    private final CraftState craft = new CraftState();
 
     private static ICrossbowPart getCrossbowPart(ItemStack item) {
         if (item != null && item.getItem() instanceof ICrossbowPart) {
@@ -42,61 +41,42 @@ public class TileEntityCrossbowBench extends TileEntityStation implements IBasic
 
     @Override
     public void updateEntity() {
-        ++ticksExisted;
         if (worldObj.isRemote) {
             return;
         }
         sendState(false);
     }
 
-    public boolean tryCraft(EntityPlayer user) {
-        ItemStack result = findResult();
-        hasRecipe = result != null;
-
-        if (result == null) {
-            progress = 0F;
-        } else if (ToolHelper.getCrafterTool(user.getHeldItem()).equalsIgnoreCase("spanner")) {
-            if (user.getHeldItem() != null) {
-                worldObj.playSoundEffect(
-                        xCoord + 0.5,
-                        yCoord,
-                        zCoord + 0.5,
-                        "minefantasy2:block.twistbolt",
-                        0.25F,
-                        1.0F);
-                ToolHelper.wearCrafterTool(user);
-            }
-            float efficiency = ToolHelper.getCrafterEfficiency(user.getHeldItem());
-
-            if (user.swingProgress > 0 && user.swingProgress <= 1.0) {
-                efficiency *= (0.5F - user.swingProgress);
-            }
-
-            if (!worldObj.isRemote) {
-                progress += efficiency;
-            }
-            if ((progress >= maxProgress && craftItem(result))) {
-                worldObj.playSoundEffect(xCoord + 0.5, yCoord, zCoord + 0.5, "random.door_open", 0.35F, 0.5F);
-                progress = 0;
-                if (user != null) {
-                    SkillList.engineering.addXP(user, 10);
-                }
-                for (int a = 0; a < 4; a++) {
-                    decrStackSize(a, 1);
-                }
-            }
-            return true;
-        }
-        return false;
+    @Override
+    public void onInventoryChanged() {
+        if (worldObj != null && !worldObj.isRemote) refreshProject();
     }
 
-    private boolean craftItem(ItemStack result) {
-        if (inv[4] == null) {
-            this.setInventorySlotContents(4, result);
-            return true;
-        } else {
-            return false;
+    private CraftPlan refreshProject() {
+        ItemStack result = findResult();
+        CraftPlan plan = null;
+        if (result != null) {
+            CraftPlan.Builder builder = CraftPlan.builder(ASSEMBLY, 0, 4);
+            GridProject.addGrid(builder, this, 4, null, false);
+            plan = builder.output(result).build();
         }
+        if (!craft.follow(plan) && progress != 0) {
+            progress = 0;
+            saveLater();
+        }
+        hasRecipe = plan != null;
+        return plan;
+    }
+
+    public boolean tryCraft(EntityPlayer user) {
+        if (!"spanner".equalsIgnoreCase(ToolHelper.getCrafterTool(user.getHeldItem()))) return false;
+        if (worldObj.isRemote) return findResult() != null;
+        CraftPlan plan = refreshProject();
+        if (plan == null) return false;
+        if (inv[4] != null) return true;
+
+        progress = GridProject.assemble(this, user, plan, progress, maxProgress, false, 10);
+        return true;
     }
 
     public void syncData() {
@@ -106,6 +86,9 @@ public class TileEntityCrossbowBench extends TileEntityStation implements IBasic
     // INVENORY
 
     private ItemStack findResult() {
+        for (int slot = 0; slot < 4; slot++) {
+            if (inv[slot] != null && (inv[slot].stackSize <= 0 || !isItemValidForSlot(slot, inv[slot]))) return null;
+        }
         ICrossbowPart stock = getCrossbowPart(inv[0]);
         ICrossbowPart head = getCrossbowPart(inv[1]);
         ICrossbowPart mod = getCrossbowPart(inv[2]);
@@ -143,8 +126,9 @@ public class TileEntityCrossbowBench extends TileEntityStation implements IBasic
         super.readFromNBT(nbt);
 
         inv = InventorySlots.read(nbt, "Items", inv.length);
-        progress = nbt.getFloat("progress");
-        maxProgress = nbt.getFloat("maxProgress");
+        craft.read(nbt);
+        maxProgress = GridProject.ASSEMBLY_TIME;
+        progress = GridProject.assemblyProgress(nbt);
         hasRecipe = nbt.getBoolean("hasRecipe");
     }
 
@@ -153,6 +137,7 @@ public class TileEntityCrossbowBench extends TileEntityStation implements IBasic
         super.writeToNBT(nbt);
 
         InventorySlots.write(nbt, "Items", inv);
+        craft.write(nbt);
         nbt.setFloat("progress", progress);
         nbt.setFloat("maxProgress", maxProgress);
         nbt.setBoolean("hasRecipe", hasRecipe);

@@ -5,9 +5,12 @@ import static minefantasy.mf2.gametest.Assert.*;
 import java.util.List;
 
 import net.minecraft.entity.item.EntityItem;
+import net.minecraft.init.Blocks;
 import net.minecraft.init.Items;
 import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.AxisAlignedBB;
+import net.minecraft.world.chunk.Chunk;
 import net.minecraftforge.common.util.FakePlayer;
 
 import com.gtnewhorizons.horizonqa.api.GameTestHelper;
@@ -20,6 +23,7 @@ import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.item.gadget.ItemBomb;
 import minefantasy.mf2.item.list.ComponentListMF;
+import minefantasy.mf2.item.list.CustomToolListMF;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
 
 /**
@@ -64,6 +68,128 @@ public class BombBenchTest {
             if (stack.getItem() == ComponentListMF.clay_pot) pots += stack.stackSize;
         }
         return pots;
+    }
+
+    @GameTest
+    public static void poweredPressSurvivesReloadUntilPowerIsReleased(GameTestHelper helper) {
+        TileEntityBombBench bench = loaded(helper, 3);
+        helper.setBlock(1, 2, 1, BlockListMF.bombPress);
+        TileEntityBombPress press = helper.assertTileEntityPresent(TileEntityBombPress.class, 1, 2, 1);
+        helper.setBlock(2, 2, 1, Blocks.redstone_block);
+        Chunk chunk = helper.getWorld().getChunkFromBlockCoords(press.xCoord, press.zCoord);
+        chunk.isModified = false;
+        press.updateEntity();
+        assertTrue(chunk.isModified);
+        assertEquals(1, size(bench.getStackInSlot(OUTPUT)));
+        NBTTagCompound saved = new NBTTagCompound();
+        press.writeToNBT(saved);
+        TileEntityBombPress restored = new TileEntityBombPress();
+        restored.readFromNBT(saved);
+        helper.getWorld().setTileEntity(press.xCoord, press.yCoord, press.zCoord, restored);
+        assertSame(restored, helper.getWorld().getTileEntity(press.xCoord, press.yCoord, press.zCoord));
+        for (int tick = 0; tick < 30; tick++) restored.updateEntity();
+        assertEquals(1, size(bench.getStackInSlot(OUTPUT)));
+        helper.setBlock(2, 2, 1, Blocks.air);
+        chunk.isModified = false;
+        for (int tick = 0; tick < 21; tick++) restored.updateEntity();
+        assertTrue(chunk.isModified);
+        helper.setBlock(2, 2, 1, Blocks.redstone_block);
+        restored.updateEntity();
+        assertEquals(2, size(bench.getStackInSlot(OUTPUT)));
+        assertEquals(1, size(bench.getStackInSlot(CASE)));
+        assertEquals(4, size(bench.getStackInSlot(SPARE)));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void manualPressDoesNotRetryAgainstAChangedGrid(GameTestHelper helper) {
+        TileEntityBombBench bench = loaded(helper, 2);
+        helper.setBlock(1, 2, 1, BlockListMF.bombPress);
+        TileEntityBombPress press = helper.assertTileEntityPresent(TileEntityBombPress.class, 1, 2, 1);
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        ResearchLogic.forceUnlock(user, KnowledgeListMF.bombs);
+        bench.setInventorySlotContents(OUTPUT, new ItemStack(Items.stick));
+        Chunk chunk = helper.getWorld().getChunkFromBlockCoords(press.xCoord, press.zCoord);
+        chunk.isModified = false;
+        BlockListMF.bombPress
+                .onBlockActivated(helper.getWorld(), press.xCoord, press.yCoord, press.zCoord, user, 1, 0, 0, 0);
+        assertTrue(chunk.isModified);
+        bench.setInventorySlotContents(OUTPUT, null);
+        press.use(user);
+        assertNull(bench.getStackInSlot(OUTPUT));
+        assertEquals(2, size(bench.getStackInSlot(CASE)));
+        for (int tick = 0; tick < 21; tick++) press.updateEntity();
+        press.use(user);
+        assertEquals(1, size(bench.getStackInSlot(OUTPUT)));
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void coveredBenchesAndOldAssemblySaves(GameTestHelper helper) {
+        TileEntityBombBench bomb = loaded(helper, 2);
+        helper.setBlock(3, 1, 1, BlockListMF.crossbowBench);
+        TileEntityCrossbowBench bow = helper.assertTileEntityPresent(TileEntityCrossbowBench.class, 3, 1, 1);
+        bow.setInventorySlotContents(0, new ItemStack(ComponentListMF.crossbow_stock_wood));
+        bow.setInventorySlotContents(1, new ItemStack(ComponentListMF.cross_arms_basic));
+        FakePlayer user = Modders.fresh(helper, Modders.NOVICE);
+        user.inventory.setInventorySlotContents(0, new ItemStack(CustomToolListMF.standard_spanner));
+        user.swingProgress = 0.9F;
+        ResearchLogic.forceUnlock(user, KnowledgeListMF.bombs);
+        assertFalse(ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.crossbows));
+        BlockListMF.crossbowBench.onBlockClicked(helper.getWorld(), bow.xCoord, bow.yCoord, bow.zCoord, user);
+        assertEquals(0F, bow.progress, 0F);
+        ResearchLogic.forceUnlock(user, KnowledgeListMF.crossbows);
+        for (TileEntityStation bench : new TileEntityStation[] { bomb, bow }) {
+            NBTTagCompound saved = new NBTTagCompound();
+            bench.writeToNBT(saved);
+            saved.setFloat("progress", Float.NaN);
+            if (bench == bomb) saved.removeTag("maxProgress");
+            else saved.setFloat("maxProgress", Float.POSITIVE_INFINITY);
+            bench.readFromNBT(saved);
+            int x = bench == bomb ? 1 : 3;
+            helper.setBlock(x, 2, 1, Blocks.stone);
+            bench.getBlockType().onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
+            bench.getBlockType()
+                    .onBlockActivated(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user, 1, 0, 0, 0);
+            assertEquals(0F, bench == bomb ? bomb.progress : bow.progress, 0F);
+            helper.setBlock(x, 2, 1, Blocks.air);
+            bench.getBlockType().onBlockClicked(helper.getWorld(), bench.xCoord, bench.yCoord, bench.zCoord, user);
+            assertTrue((bench == bomb ? bomb.progress : bow.progress) > 0);
+            assertEquals(25F, bench == bomb ? bomb.maxProgress : bow.maxProgress, 0F);
+            assertNull(bench.getStackInSlot(4));
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void aSpannerWorksOnlyOnTheCurrentBomb(GameTestHelper helper) {
+        TileEntityBombBench bench = loaded(helper, 2);
+        FakePlayer user = Modders.fresh(helper, Modders.SMITH);
+        user.inventory.setInventorySlotContents(0, new ItemStack(CustomToolListMF.standard_spanner));
+        user.swingProgress = 0.9F;
+        Chunk chunk = helper.getWorld().getChunkFromBlockCoords(bench.xCoord, bench.zCoord);
+        chunk.isModified = false;
+        assertTrue(bench.tryCraft(user, false));
+        assertTrue("late swing did not advance", bench.progress > 0);
+        assertTrue("unsaved bomb", chunk.isModified);
+        bench.setInventorySlotContents(FILLING, null);
+        assertEquals(0F, bench.progress, 0F);
+        assertTrue(bench.tryCraft(user, false));
+        assertTrue(bench.progress > 0);
+        bench.setInventorySlotContents(OUTPUT, new ItemStack(Items.stick));
+        float before = bench.progress;
+        bench.tryCraft(user, false);
+        assertEquals(before, bench.progress, 0F);
+        bench.setInventorySlotContents(OUTPUT, null);
+        bench.progress = bench.maxProgress - 0.1F;
+        bench.tryCraft(user, false);
+        assertNotNull(bench.getStackInSlot(OUTPUT));
+        assertEquals(1, size(bench.getStackInSlot(POWDER)));
+        assertEquals(0F, bench.progress, 0F);
+        bench.tryCraft(null, true);
+        assertEquals(2, size(bench.getStackInSlot(OUTPUT)));
+        assertNull(bench.getStackInSlot(POWDER));
+        helper.succeed();
     }
 
     @GameTest

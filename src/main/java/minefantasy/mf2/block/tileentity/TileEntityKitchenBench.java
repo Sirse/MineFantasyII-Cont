@@ -50,7 +50,6 @@ public class TileEntityKitchenBench extends TileEntityStation
     private int ticksExisted;
     private ContainerKitchenBench syncBench;
     private InventoryCrafting craftMatrix;
-    private String lastPlayerHit = "";
     /** The water of one wash: a jug's worth. Forge counts a water bottle as a whole bucket. */
     private static final int WASH_WATER = 250;
     private int washWater;
@@ -142,19 +141,17 @@ public class TileEntityKitchenBench extends TileEntityStation
         }
         ItemStack held = user.getHeldItem();
 
-        // Any water container Forge knows: a bucket, bottle or jug is emptied whole, a cell or tank gives what is
-        // needed
-        if (FluidContainers.amountIn(held, FluidRegistry.WATER) >= WASH_WATER) {
-            int wanted = Math.max(washesNeeded(), user.capabilities.isCreativeMode ? 1 : 0);
-            if (!worldObj.isRemote && wanted > 0) {
+        // A portable tank can finish a portion started by a pipe. Registry containers empty whole.
+        int minimum = WASH_WATER - washWater;
+        if (FluidContainers.amountIn(held, FluidRegistry.WATER) >= minimum) {
+            int room = waterNeeded();
+            if (!worldObj.isRemote && room > 0) {
                 int poured = FluidContainers.drainHeld(
                         user,
                         FluidRegistry.WATER,
-                        WASH_WATER,
-                        FluidContainers.keepsOwn(held) ? wanted * WASH_WATER : Integer.MAX_VALUE);
-                if (poured > 0) {
-                    wash(poured / WASH_WATER);
-                }
+                        minimum,
+                        FluidContainers.keepsOwn(held) ? room : Integer.MAX_VALUE);
+                if (poured > 0) acceptWater(Math.min(room, poured));
             }
             return true;
         }
@@ -176,17 +173,14 @@ public class TileEntityKitchenBench extends TileEntityStation
             } else if (isAllowed(verdict(user)) && canCraft()) {
                 Sounds.at(this, getCraftingSound(), 1.0F, 1.0F);
 
-                if (user.swingProgress > 0 && user.swingProgress <= 1.0) {
-                    efficiency *= (0.5F - user.swingProgress);
-                }
-                progress += Math.max(0.2F, efficiency);
+                progress += GridProject.hit(user, efficiency);
+                saveLater();
                 if (progress >= progressMax) {
                     craftItem(user);
                 }
             } else {
                 Sounds.at(this, "step.stone", 1.25F, 1.5F);
             }
-            lastPlayerHit = user.getCommandSenderName();
             updateCraftingData();
             return true;
         }
@@ -222,6 +216,19 @@ public class TileEntityKitchenBench extends TileEntityStation
         markDirty();
     }
 
+    private int waterNeeded() {
+        long remaining = (long) washesNeeded() * WASH_WATER - washWater;
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0L, remaining));
+    }
+
+    private void acceptWater(int amount) {
+        long total = (long) washWater + amount;
+        washWater = (int) (total % WASH_WATER);
+        int portions = (int) (total / WASH_WATER);
+        if (portions > 0) wash(portions);
+        else markDirty();
+    }
+
     // region IFluidHandler: accumulates water while dirty, no more than cleans it
 
     @Override
@@ -229,17 +236,8 @@ public class TileEntityKitchenBench extends TileEntityStation
         if (resource == null || resource.getFluid() != FluidRegistry.WATER || resource.amount <= 0) {
             return 0;
         }
-        int accepted = (int) Math.min(resource.amount, Math.max(0L, (long) washesNeeded() * WASH_WATER - washWater));
-        if (accepted <= 0) {
-            return 0;
-        }
-        if (doFill && !worldObj.isRemote) {
-            long total = (long) washWater + accepted;
-            int portions = (int) (total / WASH_WATER);
-            washWater = (int) (total % WASH_WATER);
-            wash(portions);
-            markDirty();
-        }
+        int accepted = Math.min(resource.amount, waterNeeded());
+        if (accepted > 0 && doFill && !worldObj.isRemote) acceptWater(accepted);
         return accepted;
     }
 
@@ -290,36 +288,19 @@ public class TileEntityKitchenBench extends TileEntityStation
             return;
         }
         if (this.canCraft() && !isDirty()) {
-            addXP(user);
-            addDirtyProgress(user);
+            float dirt = dirtFor(user);
             ItemStack result = project.getProduct();
-            // The grid pays first: nothing is produced if it no longer holds what the project takes
-            if (!payGrid()) {
-                onInventoryChanged();
-                progress = 0;
-                return;
+            if (GridProject.finishBench(
+                    this,
+                    project,
+                    value -> resetRecipe = value,
+                    result,
+                    getOutputSlotNum(),
+                    user,
+                    skillUsed)) {
+                dirtyProgress += dirt;
+                saveLater();
             }
-            int output = getOutputSlotNum();
-
-            if (this.inventory[output] == null) {
-                if (result.getMaxStackSize() == 1 && !lastPlayerHit.isEmpty()) {
-                    getNBT(result).setString("MF_CraftedByName", lastPlayerHit);
-                }
-                this.inventory[output] = result;
-            } else if (this.inventory[output].isItemEqual(result)
-                    && ItemStack.areItemStackTagsEqual(this.inventory[output], result)) {
-                        ItemStack outputStack = this.inventory[output];
-                        int max = outputStack.getMaxStackSize();
-                        int toAdd = Math.min(result.stackSize, max - outputStack.stackSize);
-                        outputStack.stackSize += toAdd;
-                        if (result.stackSize > toAdd) {
-                            ItemStack overflow = result.copy();
-                            overflow.stackSize = result.stackSize - toAdd;
-                            InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, overflow);
-                        }
-                    } else {
-                        InventorySlots.drop(worldObj, xCoord, yCoord, zCoord, result);
-                    }
         }
         onInventoryChanged();
         progress = 0;
@@ -328,20 +309,14 @@ public class TileEntityKitchenBench extends TileEntityStation
     /**
      * More provisioning skill means less mess.
      */
-    private void addDirtyProgress(EntityPlayer user) {
-        if (pendingDirtyAmount <= 0) {
-            return;
-        }
+    private float dirtFor(EntityPlayer user) {
         float amount = pendingDirtyAmount;
-        if (skillUsed == null) {
-            dirtyProgress += amount;
-            return;
-        }
+        if (amount <= 0 || skillUsed == null || user == null) return amount;
         float maxLevel = skillUsed.getMaxLevel();
         float level = RPGElements.getLevel(user, skillUsed);
         float levelMod = maxLevel > 0 ? (level / maxLevel) : 0F;
         float reduction = amount / ConfigKitchen.dirtyProgressSkillModifier * levelMod;
-        dirtyProgress += Math.max(0F, amount - reduction);
+        return Math.max(0F, amount - reduction);
     }
 
     private int getOutputSlotNum() {
@@ -355,13 +330,6 @@ public class TileEntityKitchenBench extends TileEntityStation
             }
         }
         return false;
-    }
-
-    private NBTTagCompound getNBT(ItemStack item) {
-        if (!item.hasTagCompound()) {
-            item.setTagCompound(new NBTTagCompound());
-        }
-        return item.getTagCompound();
     }
 
     /** Result as the server last sent it; clients never run the recipe lookup themselves */
@@ -401,24 +369,6 @@ public class TileEntityKitchenBench extends TileEntityStation
     @Override
     public int getBenchTierNeeded() {
         return -1;
-    }
-
-    /** Takes what the project owes from the grid; containers go back to their slot, the return slots, the floor. */
-    private boolean payGrid() {
-        return payGrid(project, value -> resetRecipe = value);
-    }
-
-    private boolean canFitResult(ItemStack result) {
-        ItemStack resSlot = inventory[getOutputSlotNum()];
-        if (resSlot != null && result != null) {
-            if (!resSlot.isItemEqual(result) || !ItemStack.areItemStackTagsEqual(resSlot, result)) {
-                return false;
-            }
-            if (resSlot.stackSize + result.stackSize > resSlot.getMaxStackSize()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     // CRAFTING CODE
@@ -551,6 +501,7 @@ public class TileEntityKitchenBench extends TileEntityStation
             boolean carriesOn = craft.follow(project);
             if (progress > 0 && (!canCraft() || isDirty() || !carriesOn)) {
                 progress = 0;
+                saveLater();
             }
             if (progress > progressMax) progress = progressMax - 1;
             syncData();
@@ -590,7 +541,7 @@ public class TileEntityKitchenBench extends TileEntityStation
         if (isDirty()) {
             return false;
         }
-        return progressMax > 0 && recipe != null && canFitResult(recipe);
+        return progressMax > 0 && recipe != null && canFitOutput(getOutputSlotNum(), recipe);
     }
 
     public boolean shouldRenderCraftMetre() {
@@ -625,13 +576,6 @@ public class TileEntityKitchenBench extends TileEntityStation
             return true;
         }
         return ResearchLogic.hasInfoUnlocked(user, getResearchNeeded());
-    }
-
-    private void addXP(EntityPlayer smith) {
-        if (skillUsed != null) {
-            float baseXP = project.require(MFRecipeKeys.TIME, 0F) / 10F;
-            skillUsed.addXP(smith, (int) baseXP + 1);
-        }
     }
 
     public void setContainer(ContainerKitchenBench container) {

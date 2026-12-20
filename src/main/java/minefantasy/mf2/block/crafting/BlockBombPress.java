@@ -16,6 +16,7 @@ import net.minecraft.world.World;
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import minefantasy.mf2.api.helpers.PlayerModeHelper;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.block.basic.BlockTiled;
 import minefantasy.mf2.block.tileentity.TileEntityBombPress;
@@ -62,6 +63,7 @@ public class BlockBombPress extends BlockTiled<TileEntityBombPress> {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
+        if (PlayerModeHelper.isSpectator(user)) return false;
         if (!ResearchLogic.hasInfoUnlocked(user, KnowledgeListMF.bombs)) {
             if (world.isRemote)
                 user.addChatMessage(new ChatComponentText(StatCollector.translateToLocal("knowledge.unknownUse")));

@@ -43,7 +43,7 @@ public final class CraftPlan {
         }
 
         boolean accepts(ItemStack stack) {
-            return check != null ? check.test(stack) : sameKind(stack, expected);
+            return check != null ? check.test(stack) : SafeStacks.sameKind(stack, expected);
         }
     }
 
@@ -54,8 +54,14 @@ public final class CraftPlan {
         final boolean product;
         /** False for a product the station finishes and places itself, such as a forged item gaining its quality. */
         final boolean placed;
+        final boolean container;
 
         Give(ItemStack stack, int[] slots, boolean product, boolean placed) {
+            this(stack, slots, product, placed, false);
+        }
+
+        Give(ItemStack stack, int[] slots, boolean product, boolean placed, boolean container) {
+            this.container = container;
             this.stack = stack;
             this.slots = slots;
             this.product = product;
@@ -223,7 +229,7 @@ public final class CraftPlan {
     private static ItemStack place(CraftInventory inventory, ItemStack[] slots, ItemStack stack, int[] targets) {
         for (int slot : targets) {
             ItemStack there = slots[slot];
-            if (there != null && sameKind(there, stack)) {
+            if (there != null && SafeStacks.sameKind(there, stack)) {
                 int room = inventory.limit(slot, there) - there.stackSize;
                 int moved = Math.min(room, stack.stackSize);
                 if (moved > 0) {
@@ -250,9 +256,17 @@ public final class CraftPlan {
         return stack.stackSize <= 0 ? null : stack;
     }
 
-    private static boolean sameKind(ItemStack a, ItemStack b) {
-        return a.getItem() == b.getItem() && a.getItemDamage() == b.getItemDamage()
-                && ItemStack.areItemStackTagsEqual(a, b);
+    /** Only an actual empty container can be unloaded from its original input slot. */
+    public boolean returnsContainer(int slot, ItemStack stack) {
+        if (stack == null) return false;
+        for (Give give : gives) {
+            if (give.container && give.slots.length > 0
+                    && give.slots[0] == slot
+                    && SafeStacks.sameKind(give.stack, stack)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private NBTTagCompound computeFingerprint() {
@@ -332,7 +346,7 @@ public final class CraftPlan {
                         tool.setItemDamage(tool.getItemDamage() + usage.getDamage());
                     }
                     if (!tool.isItemStackDamageable() || tool.getItemDamage() <= tool.getMaxDamage()) {
-                        giveBack(slot, tool);
+                        giveBack(slot, tool, false);
                     }
                     break;
                 }
@@ -341,7 +355,7 @@ public final class CraftPlan {
                     ItemStack container = SafeStacks.containerOf(current);
                     if (container != null) {
                         container.stackSize = n;
-                        giveBack(slot, container);
+                        giveBack(slot, container, true);
                     }
                     break;
                 }
@@ -351,7 +365,7 @@ public final class CraftPlan {
                     used.stackSize = n;
                     ItemStack result = usage.transform(used);
                     if (result != null && result.stackSize > 0) {
-                        giveBack(slot, result);
+                        giveBack(slot, result, false);
                     }
                     break;
                 }
@@ -373,7 +387,7 @@ public final class CraftPlan {
             ItemStack container = SafeStacks.containerOf(current);
             if (container != null) {
                 container.stackSize = amount;
-                giveBack(slot, container);
+                giveBack(slot, container, true);
             }
             return this;
         }
@@ -427,7 +441,7 @@ public final class CraftPlan {
         }
 
         /** Returned items go back to their own slot first, then to the outputs, unless {@link #returns} says where. */
-        private void giveBack(int slot, ItemStack stack) {
+        private void giveBack(int slot, ItemStack stack, boolean container) {
             int[] targets;
             if (returnSlots != null) {
                 targets = returnSlots.clone();
@@ -436,7 +450,7 @@ public final class CraftPlan {
                 targets[0] = slot;
                 System.arraycopy(outputSlots, 0, targets, 1, outputSlots.length);
             }
-            gives.add(new Give(stack.copy(), targets, false, true));
+            gives.add(new Give(stack.copy(), targets, false, true, container));
         }
     }
 }

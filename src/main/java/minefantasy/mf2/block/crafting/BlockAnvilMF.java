@@ -20,7 +20,6 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.heating.TongsHelper;
 import minefantasy.mf2.block.basic.BlockStation;
 import minefantasy.mf2.block.tileentity.TileEntityAnvilMF;
-import minefantasy.mf2.item.list.ComponentListMF;
 import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.item.tool.crafting.ItemTongs;
 import minefantasy.mf2.material.BaseMaterialMF;
@@ -75,7 +74,7 @@ public class BlockAnvilMF extends BlockStation<TileEntityAnvilMF> {
         if (tile != null) {
             if (side == 1 && held != null
                     && held.getItem() instanceof ItemTongs
-                    && onUsedTongs(world, user, held, tile)) {
+                    && TongsHelper.transfer(user, tile, tile.getSizeInventory() - 1, tile.getSizeInventory() - 1)) {
                 return true;
             }
             if (side != 1 || !tile.tryCraft(user, true) && !world.isRemote) {
@@ -83,31 +82,6 @@ public class BlockAnvilMF extends BlockStation<TileEntityAnvilMF> {
             }
         }
         return true;
-    }
-
-    private boolean onUsedTongs(World world, EntityPlayer user, ItemStack held, TileEntityAnvilMF tile) {
-        ItemStack result = tile.getStackInSlot(tile.getSizeInventory() - 1);
-        ItemStack grabbed = TongsHelper.getHeldItem(held);
-
-        // GRAB
-        if (grabbed == null) {
-            if (result != null && result.getItem() == ComponentListMF.hotItem) {
-                if (TongsHelper.trySetHeldItem(held, result)) {
-                    tile.setInventorySlotContents(tile.getSizeInventory() - 1, null);
-                    return true;
-                }
-            }
-        } else {
-            for (int s = 0; s < (tile.getSizeInventory() - 1); s++) {
-                ItemStack slot = tile.getStackInSlot(s);
-                if (slot == null) {
-                    tile.setInventorySlotContents(s, grabbed);
-                    TongsHelper.clearHeldItem(held, user);
-                    return false;
-                }
-            }
-        }
-        return false;
     }
 
     @Override
