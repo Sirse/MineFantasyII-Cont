@@ -264,7 +264,8 @@ public class PacketAbuseTest {
             // Ground the server can see under the player, as a real jump needs
             helper.setBlock(1, 0, 1, Blocks.stone);
             FakePlayer player = player(helper, 1, 1, 1);
-            player.setItemInUse(new ItemStack(Items.iron_sword), 72000);
+            player.setCurrentItemOrArmor(0, new ItemStack(Items.iron_sword));
+            player.setItemInUse(player.getHeldItem(), 72000);
             assertTrue("the fake player does not block", player.isBlocking());
 
             // The request beats the position packet: it waits for the server to see the jump
@@ -302,7 +303,8 @@ public class PacketAbuseTest {
             DodgeCommand handler = new DodgeCommand();
             helper.setBlock(3, 0, 3, Blocks.stone);
             FakePlayer player = player(helper, 3, 1, 3);
-            player.setItemInUse(new ItemStack(Items.iron_sword), 72000);
+            player.setCurrentItemOrArmor(0, new ItemStack(Items.iron_sword));
+            player.setItemInUse(player.getHeldItem(), 72000);
             for (int i = 0; i < 4; i++) {
                 player.onGround = true;
                 Dodging.trackDodgeWindow(player);
@@ -329,7 +331,8 @@ public class PacketAbuseTest {
             DodgeCommand handler = new DodgeCommand();
             // High over air: nothing under the feet, whatever the client says
             FakePlayer player = player(helper, 2, 4, 2);
-            player.setItemInUse(new ItemStack(Items.iron_sword), 72000);
+            player.setCurrentItemOrArmor(0, new ItemStack(Items.iron_sword));
+            player.setItemInUse(player.getHeldItem(), 72000);
             for (int i = 0; i < 4; i++) {
                 jump(player);
                 handler.process(ints(1), player);

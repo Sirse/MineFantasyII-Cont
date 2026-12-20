@@ -23,6 +23,7 @@ import minefantasy.mf2.api.stamina.IStaminaWeapon;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.config.ConfigClient;
 import minefantasy.mf2.config.ConfigStamina;
+import minefantasy.mf2.integration.Offhand;
 import minefantasy.mf2.network.packet.StaminaPacket;
 
 public class StaminaMechanics {
@@ -90,9 +91,10 @@ public class StaminaMechanics {
                 entity.setAir(entity.getAir() - 1);
             }
             if (entity instanceof EntityPlayer && TacticalManager.shouldStaminaBlock) {
-                if (((EntityPlayer) entity).isBlocking()) {
-                    ((EntityPlayer) entity).stopUsingItem();
-                }
+                EntityPlayer player = (EntityPlayer) entity;
+                ItemStack guard = TacticalManager.raisedGuard(player);
+                if (Offhand.isShield(guard)) Offhand.lowerShield(player);
+                else if (guard != null) player.clearItemInUse();
             }
         }
         // This phase decreases the cooldown

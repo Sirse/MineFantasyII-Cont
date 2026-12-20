@@ -30,7 +30,7 @@ public class MobTactics {
             {
                 EntityLivingBase tar = mob.getAttackTarget();
 
-                if (tar instanceof EntityPlayer && ((EntityPlayer) tar).isBlocking()) {
+                if (tar instanceof EntityPlayer && TacticalManager.raisedGuard((EntityPlayer) tar) != null) {
                     double dist = mob.getDistanceSqToEntity(tar);
 
                     if (mob instanceof EntityZombie && mob.onGround

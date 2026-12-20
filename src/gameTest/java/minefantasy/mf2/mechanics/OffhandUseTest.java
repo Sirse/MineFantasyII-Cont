@@ -14,6 +14,7 @@ import com.gtnewhorizons.horizonqa.api.TestPos;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTest;
 import com.gtnewhorizons.horizonqa.api.annotation.GameTestHolder;
 
+import cpw.mods.fml.common.Loader;
 import minefantasy.mf2.api.archery.AmmoMechanicsMF;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.helpers.TacticalManager;
@@ -23,6 +24,7 @@ import minefantasy.mf2.gametest.Overrides;
 import minefantasy.mf2.item.gadget.ItemClimbingPick;
 import minefantasy.mf2.item.list.CustomToolListMF;
 import minefantasy.mf2.item.list.ToolListMF;
+import xonin.backhand.api.core.BackhandUtils;
 
 /**
  * An item used from the offhand (Backhand) is in use without being the held item. Code that runs while it is held in
@@ -65,7 +67,11 @@ public class OffhandUseTest {
         withoutStamina(() -> {
             ItemStack sword = CustomToolHelper.construct(CustomToolListMF.standard_sword, "iron", "oakwood");
             FakePlayer player = holding(helper, sword, 0.5);
-            player.inventory.setInventorySlotContents(0, new ItemStack(Items.iron_pickaxe));
+            player.inventory.setInventorySlotContents(OFFHAND, null);
+            if (Loader.isModLoaded("backhand")) {
+                player.inventory.setInventorySlotContents(0, new ItemStack(Items.iron_pickaxe));
+                BackhandUtils.setPlayerOffhandItem(player, sword);
+            } else player.setCurrentItemOrArmor(0, sword);
             player.setItemInUse(sword, 72000);
             assertTrue("the offhand sword does not block", player.isBlocking());
             assertSame(sword, TacticalManager.parryingWeapon(player));

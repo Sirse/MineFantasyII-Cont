@@ -34,7 +34,7 @@ public final class ArrowShot {
         return weapon != null && weapon.stackSize == 1
                 && user.isEntityAlive()
                 && !PlayerModeHelper.isSpectator(user)
-                && (user.getHeldItem() == weapon || Offhand.item(user) == weapon);
+                && Offhand.holds(user, weapon);
     }
 
     public static boolean infinite(EntityPlayer user, ItemStack weapon) {

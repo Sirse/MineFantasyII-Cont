@@ -64,7 +64,9 @@ public class Dodging {
      * MineFantasy Reforged: Backhand lets no sword block while the offhand holds anything.
      */
     public static boolean canDodge(EntityPlayer user) {
-        return user != null && (user.isBlocking() || dualWields(user));
+        return user != null && user.isEntityAlive()
+                && !PlayerModeHelper.isSpectator(user)
+                && (TacticalManager.raisedGuard(user) != null || dualWields(user));
     }
 
     /** A MineFantasy weapon in each hand (Backhand), neither of which wants the other hand free. */
@@ -72,6 +74,9 @@ public class Dodging {
         ItemStack main = user.getHeldItem();
         ItemStack off = Offhand.item(user);
         return main != null && off != null
+                && main != off
+                && main.stackSize > 0
+                && off.stackSize > 0
                 && main.getItem() instanceof ItemWeaponMF
                 && off.getItem() instanceof ItemWeaponMF
                 && ((ItemWeaponMF) main.getItem()).allowOffhand(off)

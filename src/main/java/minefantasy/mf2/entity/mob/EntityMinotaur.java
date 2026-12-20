@@ -177,7 +177,7 @@ public class EntityMinotaur extends EntityMobMF implements IArmourPenetrationMob
                     if (getAttack() != 2 && rand.nextInt(10) < intLvl
                             && onGround
                             && target instanceof EntityPlayer
-                            && ((EntityPlayer) target).isBlocking()
+                            && TacticalManager.raisedGuard((EntityPlayer) target) != null
                             && this.getDistanceToEntity(target) < 4F) {
                         this.jump();
                         this.initPowerAttack();
@@ -187,7 +187,7 @@ public class EntityMinotaur extends EntityMobMF implements IArmourPenetrationMob
                             && rand.nextInt(50) == 0
                             && onGround
                             && target instanceof EntityPlayer
-                            && ((EntityPlayer) target).isBlocking()
+                            && TacticalManager.raisedGuard((EntityPlayer) target) != null
                             && this.getDistanceToEntity(target) < 4F) {
                         this.jump();
                         this.initPowerAttack();
@@ -537,7 +537,7 @@ public class EntityMinotaur extends EntityMobMF implements IArmourPenetrationMob
         }
         if (getAttack() == 3 && fallDistance > 0
                 && target instanceof EntityPlayer
-                && ((EntityPlayer) target).isBlocking()
+                && TacticalManager.raisedGuard((EntityPlayer) target) != null
                 && rand.nextInt(100) < getDisarmChance()) {
             TacticalManager.tryDisarm(this, (EntityLivingBase) target, true);
         }

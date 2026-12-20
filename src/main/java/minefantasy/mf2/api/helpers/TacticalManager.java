@@ -21,7 +21,9 @@ import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.api.weapon.IParryable;
 import minefantasy.mf2.api.weapon.ISpecialCombatMob;
+import minefantasy.mf2.block.tileentity.StationReturns;
 import minefantasy.mf2.entity.EntityArrowMF;
+import minefantasy.mf2.integration.Offhand;
 import minefantasy.mf2.mechanics.Parrying;
 import minefantasy.mf2.mixins.EntityPlayerAccessor;
 
@@ -84,22 +86,18 @@ public class TacticalManager {
     }
 
     public static boolean canParry(DamageSource source, EntityLivingBase user, Entity entityHitting, ItemStack weapon) {
+        if (weapon == null || weapon.stackSize <= 0 || !canWeaponBlock(weapon) || !user.isEntityAlive()) return false;
         boolean autoParry = false;
         if (shouldStaminaBlock && StaminaBar.isSystemActive
                 && StaminaBar.doesAffectEntity(user)
                 && !StaminaBar.isAnyStamina(user, false)) {
             return false;
         }
-        if (weapon != null && !canWeaponBlock(weapon)) {
-            return false;
-        }
         if (user instanceof EntityPlayer) {
             EntityPlayer player = (EntityPlayer) user;
-            autoParry = ResearchLogic.hasInfoUnlocked(player, "autoparry") && !player.isBlocking();
-
-            if (!player.isBlocking() && !autoParry) {
-                return false;
-            }
+            if (weapon != parryingWeapon(player)) return false;
+            autoParry = !player.isBlocking();
+            if (autoParry && !ResearchLogic.hasInfoUnlocked(player, "autoparry")) return false;
         } else {
             if (!isMobBlocking(user) && !didParrySucceed(user, source)) {
                 return false;
@@ -115,7 +113,7 @@ public class TacticalManager {
         }
         float arc = 20;// DEFAULT
 
-        if (weapon != null && weapon.getItem() instanceof IParryable) {
+        if (weapon.getItem() instanceof IParryable) {
             IParryable parry = (IParryable) weapon.getItem();
             if (!parry.canUserParry(user)) {
                 return false;
@@ -142,15 +140,25 @@ public class TacticalManager {
         return arc > 0 && canBlock(entityHitting, user, arc);
     }
 
-    /**
-     * The weapon a hit is parried with: what a blocking player holds up, which with an offhand (Backhand) need not be
-     * the held item, otherwise the held item.
-     */
+    /** Reload animations also use EnumAction.block. Only a live weapon or raised shield is a guard. */
+    public static ItemStack raisedGuard(EntityPlayer player) {
+        if (!player.isEntityAlive() || PlayerModeHelper.isSpectator(player)) return null;
+        ItemStack shield = Offhand.raisedShield(player);
+        if (shield != null) return shield;
+        ItemStack using = itemInUse(player);
+        return Offhand.holds(player, using) && player.isBlocking() && canWeaponBlock(using) ? using : null;
+    }
+
+    /** Battlegear resolves its own shield hits. Autoparry must not release another item in use. */
     public static ItemStack parryingWeapon(EntityLivingBase user) {
-        if (user instanceof EntityPlayer && ((EntityPlayer) user).isBlocking()) {
-            return itemInUse((EntityPlayer) user);
+        if (user instanceof EntityPlayer) {
+            EntityPlayer player = (EntityPlayer) user;
+            ItemStack guard = raisedGuard(player);
+            if (guard != null) return Offhand.isShield(guard) ? null : guard;
+            if (player.isUsingItem() || PlayerModeHelper.isSpectator(player)) return null;
         }
-        return user.getHeldItem();
+        ItemStack held = user.getHeldItem();
+        return held != null && held.stackSize > 0 && canWeaponBlock(held) ? held : null;
     }
 
     /**
@@ -479,16 +487,22 @@ public class TacticalManager {
      * @param steal    If the attacker should wield the target's weapon
      */
     public static boolean tryDisarm(EntityLivingBase attacker, EntityLivingBase target, boolean steal) {
-        if (target.getHeldItem() == null) {
+        if (target.worldObj.isRemote || attacker == target
+                || (attacker != null && target.worldObj != attacker.worldObj)
+                || PlayerModeHelper.isSpectator(target))
             return false;
-        }
-
+        EntityPlayer player = target instanceof EntityPlayer ? (EntityPlayer) target : null;
+        ItemStack guard = player == null ? null : raisedGuard(player);
+        ItemStack weapon = guard != null ? guard : target.getHeldItem();
+        if (weapon == null || weapon.stackSize <= 0 || !Offhand.detach(target, weapon)) return false;
+        if (player != null && itemInUse(player) == weapon) player.clearItemInUse();
         if (attacker != null && steal && attacker.getHeldItem() == null) {
-            attacker.setCurrentItemOrArmor(0, target.getHeldItem().copy());
+            attacker.setCurrentItemOrArmor(0, weapon);
+        } else if (target.captureDrops) {
+            target.entityDropItem(weapon, 1F);
         } else {
-            target.entityDropItem(target.getHeldItem(), 1.0F);
+            StationReturns.drop(target.worldObj, target.posX, target.posY + 1D, target.posZ, weapon, 10);
         }
-        target.setCurrentItemOrArmor(0, null);
         return true;
     }
 

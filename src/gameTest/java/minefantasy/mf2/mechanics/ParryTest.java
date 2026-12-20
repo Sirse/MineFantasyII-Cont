@@ -18,7 +18,9 @@ import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.stamina.StaminaBar;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
+import minefantasy.mf2.item.gadget.ItemCrossbow;
 import minefantasy.mf2.item.list.CustomToolListMF;
+import minefantasy.mf2.item.list.ToolListMF;
 
 /**
  * Parrying, as the book tells it: a blocking player turns aside a blow from in front, not from behind; a player who has
@@ -100,6 +102,35 @@ public class ParryTest {
             Parrying.setParryCooldown(player, 0);
             assertTrue(parries(player, zombie(helper, 2)));
         });
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void replacedSwordCannotGuardOrDodge(GameTestHelper helper) {
+        withoutStamina(() -> {
+            FakePlayer player = fencer(helper, true);
+            ItemStack old = player.getHeldItem();
+            assertTrue(Dodging.canDodge(player));
+            player.setCurrentItemOrArmor(0, old.copy());
+            EntityZombie enemy = zombie(helper, 2);
+            assertFalse(Dodging.canDodge(player));
+            assertEquals(4F, Parrying.parry(player, enemy, DamageSource.causeMobDamage(enemy), 4F, true), 0F);
+            assertEquals(0, old.getItemDamage());
+            assertEquals(0, player.getHeldItem().getItemDamage());
+        });
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void crossbowReloadDoesNotCountAsAGuard(GameTestHelper helper) {
+        FakePlayer player = fencer(helper, false);
+        ItemStack crossbow = new ItemStack(ToolListMF.crossbow_custom);
+        player.setCurrentItemOrArmor(0, crossbow);
+        ItemCrossbow.setUseAction(crossbow, "reload");
+        player.setItemInUse(crossbow, 100);
+        assertTrue(player.isBlocking());
+        assertFalse(Dodging.canDodge(player));
+        assertNull(TacticalManager.raisedGuard(player));
         helper.succeed();
     }
 }

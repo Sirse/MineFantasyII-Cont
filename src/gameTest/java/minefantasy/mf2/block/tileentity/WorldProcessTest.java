@@ -40,6 +40,7 @@ import minefantasy.mf2.api.heating.ForgeFuel;
 import minefantasy.mf2.api.heating.ForgeItemHandler;
 import minefantasy.mf2.api.heating.Heatable;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
+import minefantasy.mf2.api.helpers.TacticalManager;
 import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.recipe.Input;
 import minefantasy.mf2.api.recipe.ProcessRecipe;
@@ -302,6 +303,30 @@ public class WorldProcessTest {
             stack.stackSize = 0;
             event.setCanceled(true);
         }
+    }
+
+    @GameTest
+    public static void disarmRetriesARefusedDropOnlyOnce(GameTestHelper helper) {
+        Stations.begin(helper);
+        try {
+            TestPos at = helper.absolute(1, 1, 1);
+            FakePlayer player = Modders.fresh(helper, Modders.SMITH);
+            player.setPosition(at.x() + .5, at.y(), at.z() + .5);
+            player.setCurrentItemOrArmor(0, new ItemStack(Items.arrow, 3));
+            RejectPayout watch = new RejectPayout(at);
+            try (Overrides ignored = new Overrides().listen(watch)) {
+                assertTrue(TacticalManager.tryDisarm(player));
+                assertNull(player.getHeldItem());
+                assertFalse(TacticalManager.tryDisarm(player));
+                assertEquals(3, watch.arrows);
+                assertEquals(0, dropped(Items.arrow));
+            }
+            retryTwice();
+            assertEquals(3, dropped(Items.arrow));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
     }
 
     private static void retryTwice() {
