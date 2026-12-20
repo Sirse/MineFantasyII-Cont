@@ -38,7 +38,10 @@ public class ElementalWearTest {
         TestPos at = helper.absolute(2, 2, 2);
         EntityZombie zombie = new EntityZombie(world);
         zombie.setPosition(at.x() + 0.5D, at.y(), at.z() + 0.5D);
+        // Spawn upgrades can independently enable Forge armour wear in CombatMechanics.
+        zombie.getEntityData().setBoolean(MonsterUpgrader.upgradedNbt, true);
         world.spawnEntityInWorld(zombie);
+        assertFalse(zombie.getEntityData().hasKey(MonsterUpgrader.zombieArmourNBT));
         return zombie;
     }
 
@@ -162,7 +165,10 @@ public class ElementalWearTest {
             }
         };
         zombie.setPosition(at.x() + 0.5D, at.y(), at.z() + 0.5D);
+        // Spawn upgrades can independently enable Forge armour wear in CombatMechanics.
+        zombie.getEntityData().setBoolean(MonsterUpgrader.upgradedNbt, true);
         world.spawnEntityInWorld(zombie);
+        assertFalse(zombie.getEntityData().hasKey(MonsterUpgrader.zombieArmourNBT));
         return zombie;
     }
 
@@ -198,6 +204,23 @@ public class ElementalWearTest {
             assertNotNull("the whole stack broke", left);
             assertEquals("not one helmet broke", 1, left.stackSize);
             assertEquals("the next helmet is not whole", 0, left.getItemDamage());
+        } finally {
+            zombie.setDead();
+        }
+        helper.succeed();
+    }
+
+    @GameTest
+    public static void upgradedZombieStillWearsArmourFromAbsorbingDamage(GameTestHelper helper) {
+        EntityZombie zombie = wearer(helper);
+        try (Overrides overrides = wear(false, false)) {
+            zombie.getEntityData().setBoolean(MonsterUpgrader.zombieArmourNBT, true);
+            zombie.setCurrentItemOrArmor(4, new ItemStack(Items.iron_helmet));
+            burn(zombie);
+            int afterFire = zombie.getEquipmentInSlot(4).getItemDamage();
+            assertTrue(afterFire > 0);
+            acid(helper, zombie);
+            assertTrue(zombie.getEquipmentInSlot(4).getItemDamage() > afterFire);
         } finally {
             zombie.setDead();
         }

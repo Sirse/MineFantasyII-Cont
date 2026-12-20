@@ -20,7 +20,7 @@ public class MonsterUpgrader {
     public static final String zombieArmourNBT = "MF_ZombieArmour";
     /** Some skeletons carry swords. */
     public static boolean swordSkeleton = true;
-    private static final String upgradedNbt = "MF_Upgraded";
+    static final String upgradedNbt = "MF_Upgraded";
     private static final String legacyUpgradedNbt = "giveMFWeapon";
     private static final float zombieWepChance = 10F;
     private static final float zombieKnightChance = 200F;
