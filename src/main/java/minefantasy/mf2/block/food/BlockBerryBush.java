@@ -15,12 +15,14 @@ import net.minecraft.world.ColorizerFoliage;
 import net.minecraft.world.IBlockAccess;
 import net.minecraft.world.World;
 import net.minecraftforge.common.IShearable;
+import net.minecraftforge.common.util.FakePlayer;
 
 import cpw.mods.fml.common.registry.GameRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
 import minefantasy.mf2.block.tileentity.InventorySlots;
 import minefantasy.mf2.item.food.FoodListMF;
+import minefantasy.mf2.mechanics.ProtectionHelper;
 
 public class BlockBerryBush extends BlockBush implements IShearable {
 
@@ -104,7 +106,14 @@ public class BlockBerryBush extends BlockBush implements IShearable {
         if (meta == 0) {
             if (world.isRemote) return true;
 
-            world.setBlockMetadataWithNotify(x, y, z, 1, 2);
+            // Harvest golems call this directly, bypassing the normal player interaction event.
+            if (user == null || user.worldObj != world) return false;
+            if (user instanceof FakePlayer && !ProtectionHelper.canInteract(user, world, x, y, z)) return false;
+            // A listener may have harvested or replaced the bush during the event.
+            if (!world.blockExists(x, y, z) || world.getBlock(x, y, z) != this
+                    || world.getBlockMetadata(x, y, z) != 0
+                    || !world.setBlockMetadataWithNotify(x, y, z, 1, 2))
+                return false;
 
             ItemStack itemstack = rand.nextInt(10) == 0 ? new ItemStack(FoodListMF.berriesJuicy)
                     : new ItemStack(FoodListMF.berries, 1);

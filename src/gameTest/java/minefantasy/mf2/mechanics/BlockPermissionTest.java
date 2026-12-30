@@ -27,10 +27,12 @@ import com.mojang.authlib.GameProfile;
 import cpw.mods.fml.common.eventhandler.Event;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import minefantasy.mf2.api.crafting.transformation.TransformationRecipes;
+import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.gametest.DenyAll;
 import minefantasy.mf2.gametest.DenyPlacing;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.gametest.Overrides;
+import minefantasy.mf2.item.food.FoodListMF;
 
 /**
  * Protection is asked for each block change a player makes: breaking, placing, replacing and interacting, through Forge
@@ -40,6 +42,40 @@ import minefantasy.mf2.gametest.Overrides;
 public class BlockPermissionTest {
 
     private BlockPermissionTest() {}
+
+    private static boolean pick(GameTestHelper helper, TestPos at, FakePlayer player) {
+        return BlockListMF.berryBush.onBlockActivated(helper.getWorld(), at.x(), at.y(), at.z(), player, 1, 0, 0, 0);
+    }
+
+    @GameTest
+    public static void golemHarvestNeedsPermissionAndRipeBerries(GameTestHelper helper) {
+        helper.setBlock(1, 0, 1, Blocks.dirt);
+        helper.setBlock(1, 1, 1, BlockListMF.berryBush);
+        TestPos at = helper.absolute(1, 1, 1);
+        FakePlayer golem = Modders.fresh(helper, Modders.SMITH);
+        CountEvents listener = new CountEvents();
+        try (Overrides overrides = new Overrides().listen(listener)) {
+            listener.cancelInteract = true;
+            assertFalse(pick(helper, at, golem));
+            listener.cancelInteract = false;
+            listener.denyBlock = true;
+            assertFalse(pick(helper, at, golem));
+            assertEquals(0, helper.getWorld().getBlockMetadata(at.x(), at.y(), at.z()));
+            assertEquals(
+                    0,
+                    countItems(helper, at, FoodListMF.berries) + countItems(helper, at, FoodListMF.berriesJuicy));
+            listener.denyBlock = false;
+            assertTrue(pick(helper, at, golem));
+            assertFalse(pick(helper, at, golem));
+            assertEquals(3, listener.interacts);
+            assertEquals(1, helper.getWorld().getBlockMetadata(at.x(), at.y(), at.z()));
+            assertEquals(
+                    1,
+                    countItems(helper, at, FoodListMF.berries) + countItems(helper, at, FoodListMF.berriesJuicy));
+        }
+        endOfTick(helper);
+        helper.succeed();
+    }
 
     @GameTest
     public static void aPlayerWithNoConnectionIsStillAskedAbout(GameTestHelper helper) {
