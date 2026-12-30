@@ -33,8 +33,7 @@ public class StaminaMechanics {
 
     public static void tickEntity(EntityLivingBase entity) {
         if (entity.ticksExisted % 20 == 0) {
-            ArmourCalculator.setTotalWeightOfWorn(entity, true);
-            ArmourCalculator.setTotalWeightOfWorn(entity, false);
+            ArmourCalculator.updateWeights(entity);
         }
 
         float[] values = new float[] { StaminaBar.getStaminaValue(entity), StaminaBar.getTotalMaxStamina(entity) };
@@ -148,28 +147,22 @@ public class StaminaMechanics {
     }
 
     public static float getConstantDecay(EntityLivingBase user) {
-        if (user instanceof EntityPlayer && ((EntityPlayer) user).capabilities.isCreativeMode) {
-            return 0F;
-        }
-        float value = 0.0F;
-        boolean countArmour = false;
+        // Backhand can draw a bow in the offhand.
+        ItemStack using = user instanceof EntityPlayer ? TacticalManager.itemInUse((EntityPlayer) user) : null;
+        return getActionDecay(user, user.isSprinting(), using);
+    }
 
-        if (user.isSprinting() && ConfigStamina.sprintModifier > 0 && user.ridingEntity == null) {
-            float sprintingSeconds = 60F;
-            countArmour = true;// Armour gets factored in with sprinting
-            value += (5F / sprintingSeconds) * ConfigStamina.sprintModifier;
+    /** Per tick. Sprinting also applies the armour penalty to a simultaneous bow draw. */
+    public static float getActionDecay(EntityLivingBase user, boolean sprinting, ItemStack using) {
+        if (user instanceof EntityPlayer && ((EntityPlayer) user).capabilities.isCreativeMode) return 0F;
+        boolean run = sprinting && ConfigStamina.sprintModifier > 0 && user.ridingEntity == null;
+        float value = run ? (5F / 60F) * ConfigStamina.sprintModifier : 0F;
+        if (using != null && user instanceof EntityPlayer
+                && ConfigStamina.bowModifier > 0
+                && using.getItemUseAction() == EnumAction.bow) {
+            value += StaminaBar.getDefaultMax(user) / 20F / bowSeconds * ConfigStamina.bowModifier;
         }
-        if (user instanceof EntityPlayer) {
-            // The item in use, not the held one: a bow drawn in the offhand (Backhand) is not the held item
-            ItemStack using = TacticalManager.itemInUse((EntityPlayer) user);
-            if (using != null && ConfigStamina.bowModifier > 0) {
-                if (using.getItemUseAction() == EnumAction.bow) {
-                    // Item gets factored in with bow
-                    value += StaminaBar.getDefaultMax(user) / 20F / bowSeconds * ConfigStamina.bowModifier;
-                }
-            }
-        }
-        return value * StaminaBar.getBaseDecayModifier(user, countArmour, true);
+        return value * StaminaBar.getBaseDecayModifier(user, run, true);
     }
 
     public static float getRegenRate(EntityLivingBase user) {
@@ -224,15 +217,21 @@ public class StaminaMechanics {
         return value * StaminaBar.getBaseDecayModifier(user, true, false);
     }
 
+    public static float getHitCost(EntityLivingBase user, Entity target) {
+        return getWeaponModifier(user) * TacticalManager.getHighgroundModifier(target, user, 1.5F);
+    }
+
     public static void onAttack(EntityLivingBase user, Entity target) {
-        applyHitFatigue(user, 1.0F * TacticalManager.getHighgroundModifier(target, user, 1.5F));
+        applyHitFatigue(user, target, 1F);
     }
 
     public static void applyHitFatigue(EntityLivingBase user, float modifier) {
-        float stam = StaminaBar.getStaminaValue(user);
+        applyHitFatigue(user, null, modifier);
+    }
 
-        if (stam > 0) {
-            StaminaBar.modifyStaminaValue(user, -getWeaponModifier(user) * modifier);
+    private static void applyHitFatigue(EntityLivingBase user, Entity target, float modifier) {
+        if (StaminaBar.getStaminaValue(user) > 0) {
+            StaminaBar.modifyStaminaValue(user, -getHitCost(user, target) * modifier);
         }
         StaminaBar.setIdleTime(user, 50F * getIdleRate(user));
     }

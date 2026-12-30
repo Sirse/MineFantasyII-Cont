@@ -36,7 +36,6 @@ public class StaminaBar {
     /**
      * Modifies the decay speed for armour, this scales to what a full suit of plate does
      */
-    private static final float armourWeightModifier = 1.0F;
     private static final float armourWeightModifierClimbing = 5.0F;
     private static final String noStaminaNBT = "MF_NoStamina";
     /**
@@ -406,10 +405,10 @@ public class StaminaBar {
             return 0F;
         }
         float value = getDecayModifier(user.worldObj);
-        float AM = 1.0F;
         if (user instanceof EntityPlayer) {
-            value *= getBasePerkStaminaModifier(value, (EntityPlayer) user);
-            AM = getPerkArmModifier(value, (EntityPlayer) user);
+            // Keep the default Normal player cost at 0.25 without squaring config or difficulty.
+            value *= 0.5F;
+            if (ResearchLogic.hasInfoUnlocked((EntityPlayer) user, "fitness")) value *= 0.75F;
         }
         if (TacticalManager.isImmuneToWeight(user)) {
             return value * 0.5F;
@@ -428,17 +427,16 @@ public class StaminaBar {
                     armourMod += (((IWornStaminaItem) armour.getItem()).getDecayModifier(user, armour));
                 }
             }
-            float min = ArmourCalculator.encumberanceArray[0];
-            float max = ArmourCalculator.encumberanceArray[1];
-            float mass = ArmourCalculator.getTotalWeightOfWorn(user, false) - min;
-
-            if (mass > 0F) {
-                float modifiers = AM * configArmourWeightModifier * armourWeightModifier;
-                armourMod += ((mass + min) / max);
-            }
-            value *= armourMod;
+            value *= armourMod + weightPenalty(user);
         }
         return value;
+    }
+
+    private static float weightPenalty(EntityLivingBase user) {
+        float mass = ArmourCalculator.getTotalWeightOfWorn(user, false);
+        if (mass <= ArmourCalculator.encumberanceArray[0]) return 0F;
+        float penalty = mass / ArmourCalculator.encumberanceArray[1] * configArmourWeightModifier;
+        return user instanceof EntityPlayer ? getPerkArmModifier(penalty, (EntityPlayer) user) : penalty;
     }
 
     public static float getClimbinbDecayModifier(EntityLivingBase user, boolean countArmour) {
@@ -452,12 +450,7 @@ public class StaminaBar {
                     armourMod += ((IWornStaminaItem) armour.getItem()).getDecayModifier(user, armour);
                 }
             }
-            float min = ArmourCalculator.encumberanceArray[0];
-            float max = ArmourCalculator.encumberanceArray[1];
-            float mass = ArmourCalculator.getTotalWeightOfWorn(user, false) - min;
-            if (mass > 0) {
-                value *= (1 + ((min + mass) / max * configArmourWeightModifier * (armourWeightModifierClimbing - 1)));
-            }
+            value *= 1 + weightPenalty(user) * (armourWeightModifierClimbing - 1);
             value *= armourMod;
         }
         return value;
@@ -537,16 +530,11 @@ public class StaminaBar {
         return value;
     }
 
-    /**
-     * This scales the decay modifier across all fields on difficulty It's base level is on normal with easy,peaceful
-     * being 25% - 50% slower. Hard is 25% faster
-     */
+    /** Each difficulty step changes the configured Normal cost by 25%. */
     public static float getDecayModifier(World world) {
-        if (!scaleDifficulty) {
-            return decayModifierCfg * decayModifierBase;
-        }
-        int difficultyMod = world.difficultySetting.getDifficultyId() - 2;
-        return (decayModifierCfg * decayModifierBase) + (0.25F * difficultyMod);
+        float base = decayModifierCfg * decayModifierBase;
+        if (!scaleDifficulty) return base;
+        return base * (1F + 0.25F * (world.difficultySetting.getDifficultyId() - 2));
     }
 
     /**
@@ -576,10 +564,4 @@ public class StaminaBar {
         return value;
     }
 
-    private static float getBasePerkStaminaModifier(float value, EntityPlayer user) {
-        if (ResearchLogic.hasInfoUnlocked(user, "fitness")) {
-            value *= 0.75F;
-        }
-        return value;
-    }
 }

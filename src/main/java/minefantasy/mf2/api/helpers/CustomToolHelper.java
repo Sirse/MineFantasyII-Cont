@@ -148,9 +148,10 @@ public class CustomToolHelper {
     }
 
     public static float getWeightModifier(ItemStack item, float base) {
-        CustomMaterial metal = getCustomPrimaryMaterial(item);
-        CustomMaterial wood = getCustomSecondaryMaterial(item);
+        return getWeightModifier(getCustomPrimaryMaterial(item), getCustomSecondaryMaterial(item), base);
+    }
 
+    public static float getWeightModifier(CustomMaterial metal, CustomMaterial wood, float base) {
         if (metal != null) {
             base = (metal.density / 2.5F) * base;
         }

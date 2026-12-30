@@ -430,7 +430,12 @@ public abstract class ItemWeaponMF extends ItemSword implements ISpecialDesign, 
 
     @Override
     public float getStaminaDrainOnHit(EntityLivingBase user, ItemStack item) {
-        return 2F * getStaminaMod() * getWeightModifier(item);
+        // getDecayMod already applies the actual weight. Keep the Steel/Oak hit cost for each forged weapon.
+        float weight = isCustom ? CustomToolHelper.getWeightModifier(
+                CustomMaterial.getMaterial("Steel"),
+                CustomMaterial.getMaterial("OakWood"),
+                materialWeight) : getWeightModifier(item);
+        return 2F * getStaminaMod() * weight;
     }
 
     protected float getStaminaMod() {
