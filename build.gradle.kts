@@ -58,6 +58,11 @@ tasks.named<Jar>("sourcesJar") {
 
 val projVersion = project.version.toString()
 tasks.processResources.configure {
+  // Share the tested layouts with the book, without shipping test code, inventories or broken fixtures.
+  from("src/gameTest/resources/assets/minefantasy2/horizonqastructures") {
+    include("blast/furnace.json", "furnace/big.json", "crucible/stone.json", "crucible/coated.json", "cogwork/frame.json")
+    into("assets/minefantasy2/book/structures")
+  }
   inputs.property("version", projVersion)
   inputs.property("mcversion", mcVersion)
   filesMatching("mcmod.info") {

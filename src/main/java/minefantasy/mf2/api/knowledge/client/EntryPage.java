@@ -25,6 +25,11 @@ public abstract class EntryPage {
         return null;
     }
 
+    /** Consume the wheel only when the page has a control under the pointer. */
+    public boolean mouseWheel(int mx, int my, int direction) {
+        return false;
+    }
+
     /** A click on the page, where it was last drawn; true when the page took it. */
     public boolean mouseClicked(int mx, int my, int button) {
         return false;

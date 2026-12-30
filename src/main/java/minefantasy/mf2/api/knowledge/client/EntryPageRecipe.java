@@ -8,15 +8,11 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.renderer.RenderHelper;
-import net.minecraft.client.renderer.entity.RenderItem;
 import net.minecraft.item.ItemStack;
-import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.StatCollector;
 
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL12;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
@@ -28,7 +24,7 @@ import minefantasy.mf2.api.helpers.TextureHelperMF;
  * variant picked by hand stays. Variants a script has removed since are left out, and a page with none left says so.
  */
 @SideOnly(Side.CLIENT)
-public abstract class EntryPageRecipe extends EntryPage {
+public abstract class EntryPageRecipe extends EntryPageItems {
 
     /** How long each variant stays. */
     private static final long SWITCH_MS = 1500;
@@ -47,9 +43,6 @@ public abstract class EntryPageRecipe extends EntryPage {
     private static final Map<String, Float> STATION_SCALES = new HashMap<String, Float>();
     /** How far below the grid's own line the station and the switch under it sit. */
     private static final int STATION_DROP = 5;
-    protected static final RenderItem ITEMS = new RenderItem();
-
-    protected final Minecraft mc = Minecraft.getMinecraft();
     private final ResourceLocation background;
     /** The variant shown, as the subclass numbers them, and those of them still registered, in order. */
     private int variant;
@@ -57,7 +50,6 @@ public abstract class EntryPageRecipe extends EntryPage {
     /** Whether the reader picked the variant, which then stays rather than taking turns. */
     private boolean picked;
     private long nextSwitch, lastDrawn = Long.MIN_VALUE / 2;
-    private ItemStack hovered;
     /** Where the counter was drawn this frame, for its arrows to be clicked: its middle and top; none when unset. */
     private int switchX = Integer.MIN_VALUE, switchY;
 
@@ -118,7 +110,7 @@ public abstract class EntryPageRecipe extends EntryPage {
             step(1);
             nextSwitch = now + SWITCH_MS;
         }
-        hovered = null;
+        clearHover();
 
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
         GL11.glEnable(GL11.GL_BLEND);
@@ -189,21 +181,6 @@ public abstract class EntryPageRecipe extends EntryPage {
         GL11.glColor4f(1.0F, 1.0F, 1.0F, 1.0F);
     }
 
-    @Override
-    @SuppressWarnings("unchecked")
-    public List<String> getTooltip() {
-        if (hovered == null) {
-            return null;
-        }
-        List<String> lines = new ArrayList<String>();
-        boolean first = true;
-        for (String line : (List<String>) hovered.getTooltip(mc.thePlayer, false)) {
-            lines.add(first ? line : EnumChatFormatting.GRAY + line);
-            first = false;
-        }
-        return lines;
-    }
-
     /** The station's icon and name, centred on the line. */
     private void drawStation(int centre, int y) {
         FontRenderer font = mc.fontRenderer;
@@ -271,37 +248,6 @@ public abstract class EntryPageRecipe extends EntryPage {
         step(direction);
         picked = true;
         return true;
-    }
-
-    /** Draws an ingredient or product at the point, and remembers it for the tooltip when the mouse is over it. */
-    protected final void drawItem(ItemStack stack, int x, int y, int mx, int my) {
-        if (stack == null || stack.getItem() == null) {
-            return;
-        }
-        stack = stack.copy();
-        if (stack.getItemDamage() == Short.MAX_VALUE || stack.getItemDamage() == -1) {
-            // A wildcard, any damage: show the plain item
-            stack.setItemDamage(0);
-        }
-        if (mx >= x && mx < x + 16 && my >= y && my < y + 16) {
-            hovered = stack;
-        }
-        renderStack(stack, x, y);
-    }
-
-    private void renderStack(ItemStack stack, int x, int y) {
-        GL11.glPushMatrix();
-        GL11.glEnable(GL11.GL_BLEND);
-        GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
-        RenderHelper.enableGUIStandardItemLighting();
-        GL11.glEnable(GL12.GL_RESCALE_NORMAL);
-        GL11.glEnable(GL11.GL_DEPTH_TEST);
-        ITEMS.renderItemAndEffectIntoGUI(mc.fontRenderer, mc.getTextureManager(), stack, x, y);
-        ITEMS.renderItemOverlayIntoGUI(mc.fontRenderer, mc.getTextureManager(), stack, x, y);
-        RenderHelper.disableStandardItemLighting();
-        GL11.glPopMatrix();
-        GL11.glDisable(GL11.GL_LIGHTING);
-        GL11.glDisable(GL11.GL_DEPTH_TEST);
     }
 
     @Override

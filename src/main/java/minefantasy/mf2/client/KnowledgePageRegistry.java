@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
+import minefantasy.mf2.api.knowledge.BookStructure;
 import minefantasy.mf2.api.knowledge.client.*;
 import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.config.ConfigHardcore;
@@ -280,7 +281,8 @@ public class KnowledgePageRegistry {
                 new EntryPageText("knowledge.bloomery.2"),
                 new EntryPageText("knowledge.bloomery.3"));
         KnowledgeListMF.crucible.addPages(
-                assembleSimpleImgPage("crucible_example", "knowledge.crucible.1"),
+                new EntryPageText("knowledge.crucible.1"),
+                new EntryPageStructure(BookStructure.STONE, "tile.crucible.stone.name"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.crucibleRecipe),
                 new EntryPageText("knowledge.crucible.2"));
         if (ConfigHardcore.HCCreduceIngots) {
@@ -297,7 +299,8 @@ public class KnowledgePageRegistry {
                 new EntryPageRecipeCarpenter(KnowledgeListMF.fireclayR),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.advCrucibleRecipe),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.fireBricksR),
-                assembleSimpleImgPage("fire_crucible", "knowledge.crucible2.blocks"));
+                new EntryPageStructure(BookStructure.FIRECLAY, "tile.crucible.fireclay.name"),
+                new EntryPageText("knowledge.crucible2.blocks"));
 
         KnowledgeListMF.bar.addPages(new EntryPageText("knowledge.bar.1"));
         KnowledgeListMF.bar.addPages(
@@ -470,11 +473,12 @@ public class KnowledgePageRegistry {
         KnowledgeListMF.bigfurn.addPages(
                 new EntryPageText("knowledge.bigfurn.heater"),
                 new EntryPageRecipeAnvil(KnowledgeListMF.bigHeatR),
-                assembleSimpleImgPage("furnace_heater", BlockListMF.furnace_heater.getUnlocalizedName() + ".name"));
+                new EntryPageStructure(BookStructure.FURNACE, "nei.method.big_furnace", 1));
         KnowledgeListMF.bigfurn.addPages(
                 new EntryPageText("knowledge.bigfurn.top"),
                 new EntryPageRecipeAnvil(KnowledgeListMF.bigFurnR),
-                assembleSimpleImgPage("furnace_full", "knowledge.bigfurn.structure"));
+                new EntryPageStructure(BookStructure.FURNACE, "nei.method.big_furnace"),
+                new EntryPageText("knowledge.bigfurn.structure"));
 
         KnowledgeListMF.blastfurn
                 .addPages(new EntryPageText("knowledge.blastfurn.1"), new EntryPageText("knowledge.blastfurn.2"));
@@ -495,7 +499,8 @@ public class KnowledgePageRegistry {
                 new EntryPageText("knowledge.blastfurn.4"),
                 new EntryPageText("knowledge.blastfurn.5"));
         KnowledgeListMF.blastfurn.addPages(
-                new EntryPageImage("textures/gui/knowledge/blast_example.png", 96, 96, "knowledge.blastfurn.6"));
+                new EntryPageStructure(BookStructure.BLAST, "gui.blastfurnace.name"),
+                new EntryPageText("knowledge.blastfurn.6"));
         KnowledgeListMF.blastfurn.addPages(new EntryPageText("knowledge.blastfurn.7"));
         if (ConfigHardcore.HCCreduceIngots) {
             KnowledgeListMF.blastfurn.addPages(new EntryPageText("knowledge.blastfurn.hcc"));
@@ -541,7 +546,7 @@ public class KnowledgePageRegistry {
                 new EntryPageRecipeCarpenter(KnowledgeListMF.autoCrucibleR),
                 new EntryPageText("knowledge.crucible2.blocks"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.fireBricksR),
-                assembleSimpleImgPage("auto_crucible", "knowledge.basicstructure"));
+                new EntryPageStructure(BookStructure.AUTOMATIC, "knowledge.advcrucible"));
         KnowledgeListMF.advforge.addPages(
                 new EntryPageText("knowledge.advforge.1"),
                 new EntryPageRecipeCarpenter(KnowledgeListMF.advancedForgeR));
@@ -658,7 +663,7 @@ public class KnowledgePageRegistry {
         KnowledgeListMF.cogArmour.addPages(
                 new EntryPageText("knowledge.cogArmour.station"),
                 new EntryPageRecipeAnvil(KnowledgeListMF.frameBlockR),
-                assembleSimpleImgPage("cogwork_station", "knowledge.cogwork_station"));
+                new EntryPageStructure(BookStructure.FRAME, "knowledge.cogwork_station"));
         // EXAMPLE
         KnowledgeListMF.cogArmour.addPages(
                 new EntryPageText("knowledge.cogArmour.station.2"),

@@ -1285,6 +1285,9 @@ info.hasKnowledge=可研究
 
 gui.purchase=购买
 knowledge.guiSubtitle=这是GUI
+knowledge.structure.all=全部层
+knowledge.structure.layer=第 %s / %s 层
+knowledge.structure.drag=拖动旋转    滚轮切换层
 knowledge.basicstructure=基本结构
 knowledge.example=范例
 knowledge.rightclickspanner=手持扳手右键

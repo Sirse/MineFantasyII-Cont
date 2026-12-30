@@ -329,7 +329,13 @@ public class GuiKnowledgeEntry extends GuiScreen {
         super.handleMouseInput();
         int wheel = Mouse.getEventDWheel();
         if (wheel != 0) {
-            turn(wheel < 0 ? 1 : -1);
+            int x = frame.toBook(Mouse.getEventX() * width / mc.displayWidth);
+            int y = frame.toBook(height - Mouse.getEventY() * height / mc.displayHeight - 1);
+            int direction = wheel < 0 ? 1 : -1;
+            for (int side = 0; side < 2 && currentPage + side < pages; side++) {
+                if (laidOut.get(currentPage + side).mouseWheel(x, y, direction)) return;
+            }
+            turn(direction);
         }
     }
 

@@ -1401,6 +1401,9 @@ info.hasKnowledge=Можно изучить
 
 gui.purchase=Покупка
 knowledge.guiSubtitle=Это GUI
+knowledge.structure.all=Все слои
+knowledge.structure.layer=Слой %s / %s
+knowledge.structure.drag=ЛКМ: поворот   Колесо: слой
 knowledge.basicstructure=Базовая структура
 knowledge.example=Пример
 knowledge.rightclickspanner=ПКМ гаечным ключом
@@ -1736,7 +1739,7 @@ knowledge.bigfurn.heater=Печи нужно место для топлива. �
 
 knowledge.bigfurn.top=Над топкой ставится сама печь. Она работает как малые модели, но регулирует температуру гораздо эффективнее. Как и топке, печи нужен огнеупорный кирпич по бокам и сверху.
 
-knowledge.bigfurn.structure=Когда Вы сделали печь, обложили её огнеупорным материалом, можете создавать впритык к ней другие печи, они будут работать как одна.
+knowledge.bigfurn.structure=Оставьте переднюю сторону открытой. Обложите печь огнеупорным кирпичом по бокам, сзади и сверху.^Можно поставить несколько печей вплотную друг к другу. Достаточно закрыть торцы ряда и выложить заднюю стенку и крышу по всей длине.
 
 knowledge.blastfurn=Очистка металла
 knowledge.blastfurn.desc=Больше, чем переплавка

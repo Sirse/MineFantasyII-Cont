@@ -1285,6 +1285,9 @@ info.hasKnowledge=Can Research
 
 gui.purchase=Purchase
 knowledge.guiSubtitle=This is the GUI
+knowledge.structure.all=All layers
+knowledge.structure.layer=Layer %s / %s
+knowledge.structure.drag=Drag: turn   Wheel: layer
 knowledge.basicstructure=Basic Structure
 knowledge.example=Example
 knowledge.rightclickspanner=Right-Click spanner
@@ -1620,7 +1623,7 @@ knowledge.bigfurn.heater=For the furnace to function, it needs a place for the f
 
 knowledge.bigfurn.top=Above the heater goes the furnace itself. This block works similar to the smaller models used, but capable of regulating its temperature much more efficiently. Much like the fuel-based counterpart, the furnace requires fire bricks across its sides and top.
 
-knowledge.bigfurn.structure=the structure works with multiple furnaces, two side walls and one back wall can support many connected furnaces.
+knowledge.bigfurn.structure=Leave the front open. Cover the two sides, the back and the top with fire bricks.^You can place furnaces directly beside each other. Wall off both ends of the row and cover the entire back and roof.
 
 knowledge.blastfurn=Refining
 knowledge.blastfurn.desc=More than smelting
@@ -1634,8 +1637,8 @@ knowledge.blastfurn.3=The furnace is made of two blocks: Heaters and Chambers. M
 knowledge.blastfurn.4=Now with fire bricks, a heater, and some chambers, you can assemble the furnace.^To start off: place the heater on the ground.^If a crucible is under the heater, it will catch the molten output.^Also make sure to leave plenty of room (about 4 blocks) all four sides.^The heater should have firebricks on the four corners at its level.
 knowledge.blastfurn.5=With that ready, stack the shafts on top of the heater, and put fire bricks on all the sides, leaving the top exposed to the sky (or a chimney).
 #Structure
-knowledge.blastfurn.6=Using the blast furnace is pretty simple, but does consume a lot of fuel.^Start off by putting input (such as prepared iron) in the bottom slot and coal in the top slot of the top-most chamber block, (it's recommended to use a small chimney to catch the smoke while remaining in
-knowledge.blastfurn.7=access to the block). When done properly the items will fall down the chute stacking 1 per chamber. After that: put some fuel in the bottom, fuel burns regardless of smelting so it's wise to take note of how much you may need. Upon finishing: all chambers will process one item, and the heater will evacuate its pressure, leaving a spectacular jet of flames.^Just make sure not to obstruct these jets or the furnace could explode. And keep flammable objects away!
+knowledge.blastfurn.6=Using the blast furnace is pretty simple, but does consume a lot of fuel.^Start off by putting input (such as prepared iron) in the bottom slot and coal in the top slot of the top-most chamber block. A small chimney can catch the smoke while leaving the chamber accessible.
+knowledge.blastfurn.7=When done properly the items will fall down the chute stacking 1 per chamber. After that: put some fuel in the bottom, fuel burns regardless of smelting so it's wise to take note of how much you may need. Upon finishing: all chambers will process one item, and the heater will evacuate its pressure, leaving a spectacular jet of flames.^Just make sure not to obstruct these jets or the furnace could explode. And keep flammable objects away!
 
 knowledge.blastfurn.hcc=$hHardcore Crafting-$r^With Hardcore crafting; A crucible must be placed underneath the furnace heater to catch molten ingots, you need to use a mold to remove them.
 
