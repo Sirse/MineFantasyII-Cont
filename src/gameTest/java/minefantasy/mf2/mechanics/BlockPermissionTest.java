@@ -48,6 +48,16 @@ public class BlockPermissionTest {
     }
 
     @GameTest
+    public static void golemHarvestDoesNotLoadChunks(GameTestHelper helper) {
+        FakePlayer golem = Modders.fresh(helper, Modders.SMITH);
+        TestPos far = helper.absolute(1000000, 1, 1);
+        assertFalse(helper.getWorld().blockExists(far.x(), far.y(), far.z()));
+        assertFalse(pick(helper, far, golem));
+        assertFalse(helper.getWorld().blockExists(far.x(), far.y(), far.z()));
+        helper.succeed();
+    }
+
+    @GameTest
     public static void golemHarvestNeedsPermissionAndRipeBerries(GameTestHelper helper) {
         helper.setBlock(1, 0, 1, Blocks.dirt);
         helper.setBlock(1, 1, 1, BlockListMF.berryBush);

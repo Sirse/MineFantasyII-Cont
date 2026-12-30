@@ -102,6 +102,7 @@ public class BlockBerryBush extends BlockBush implements IShearable {
     @Override
     public boolean onBlockActivated(World world, int x, int y, int z, EntityPlayer user, int side, float xOffset,
             float yOffset, float zOffset) {
+        if (!world.blockExists(x, y, z)) return false;
         int meta = world.getBlockMetadata(x, y, z);
         if (meta == 0) {
             if (world.isRemote) return true;
