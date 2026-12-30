@@ -27,10 +27,11 @@ public class MineFantasyCore implements IFMLLoadingPlugin, IEarlyMixinLoader {
     @Override
     public List<String> getMixins(Set<String> loadedCoreMods) {
         List<String> mixins = new ArrayList<>(Arrays.asList("EntityPlayerAccessor", "ItemInWorldManagerMixin"));
-        // The player controller and renderer are client only: their mixins would not resolve on a dedicated server
+        // Client mixins would not resolve on a dedicated server.
         if (FMLLaunchHandler.side().isClient()) {
             mixins.add("PlayerControllerAccessor");
             mixins.add("EntityRendererMixin");
+            mixins.add("CreativeSearchMixin");
         }
         return mixins;
     }

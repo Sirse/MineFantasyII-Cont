@@ -18,7 +18,6 @@ import minefantasy.mf2.api.armour.ISpecialArmourMF;
 import minefantasy.mf2.api.armour.ItemArmourMFBase;
 import minefantasy.mf2.api.helpers.*;
 import minefantasy.mf2.api.helpers.ItemQuality;
-import minefantasy.mf2.api.knowledge.ResearchLogic;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.api.rpg.RPGElements;
 import minefantasy.mf2.api.weapon.WeaponClass;
@@ -54,15 +53,10 @@ public class TooltipEvents {
                             CustomToolHelper.addComponentString(event.itemStack, event.toolTip, material);
                         }
                         if (s.startsWith("Artefact-")) {
-                            if (!saidArtefact) {
-                                String knowledge = s.substring(9).toLowerCase(Locale.ROOT);
-
-                                if (!ResearchLogic.hasInfoUnlocked(event.entityPlayer, knowledge)) {
-                                    saidArtefact = true;
-                                    event.toolTip.add(
-                                            EnumChatFormatting.AQUA
-                                                    + StatCollector.translateToLocal("info.hasKnowledge"));
-                                }
+                            if (!saidArtefact && ResearchHint.visible(event.entityPlayer, s.substring(9))) {
+                                saidArtefact = true;
+                                event.toolTip.add(
+                                        EnumChatFormatting.AQUA + StatCollector.translateToLocal("info.hasKnowledge"));
                             }
                         } else if (displayOreDict) {
                             event.toolTip.add("oreDict: " + s);
