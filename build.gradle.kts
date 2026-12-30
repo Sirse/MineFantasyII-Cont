@@ -1,5 +1,6 @@
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 import org.jetbrains.gradle.ext.Gradle
 import org.jetbrains.gradle.ext.RunConfigurationContainer
 
@@ -401,19 +402,22 @@ tasks.named<JavaExec>("runServer").configure {
       }
     }
     if (exportBalance) {
-      val dir = layout.buildDirectory.dir("balance").get().asFile
-      val exports = listOf("standard.csv", "stamina.csv", "modes.csv", "difficulty.csv", "materials.csv", "density.csv").associate { dir.resolve("$it.tmp") to dir.resolve(it) }
-      systemProperty("minefantasy2tests.exportBalance", dir.absolutePath)
+      val root = layout.buildDirectory.dir("balance").get().asFile
+      val exports = listOf("standard.csv", "stamina.csv", "modes.csv", "difficulty.csv", "materials.csv", "density.csv")
+      lateinit var staging: File
       doFirst {
-        dir.mkdirs()
-        exports.keys.forEach { Files.deleteIfExists(it.toPath()) }
+        staging = Files.createTempDirectory(Files.createDirectories(root.toPath()), ".pending-").toFile()
+        systemProperty("minefantasy2tests.exportBalance", staging.absolutePath)
       }
       doLast {
-        check(exports.keys.all { it.length() > 0 }) { "Missing balance export" }
-        exports.forEach { (pending, csv) ->
-          Files.move(pending.toPath(), csv.toPath(), StandardCopyOption.REPLACE_EXISTING)
-          logger.lifecycle("Balance CSV: $csv")
+        for (name in exports) {
+          val pending = staging.resolve("$name.tmp")
+          check(pending.length() > 0) { "Missing balance export: $name" }
+          Files.move(pending.toPath(), staging.resolve(name).toPath())
         }
+        val published = root.resolve("run-${UUID.randomUUID()}")
+        Files.move(staging.toPath(), published.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        logger.lifecycle("Balance CSV directory: $published")
       }
     }
   }

@@ -31,7 +31,9 @@ Read the [Minecraft EULA](https://aka.ms/MinecraftEULA) before running a server.
 For a quick check, append `-PgameTestSelection=minefantasy2:AmmoLoadingTest` to the server command. The latest result is in `build/horizonqa/horizonqa-result.json`. Check the report for failures, timeouts and skipped integrations. A server that exits before producing a fresh report fails the task.
 
 To run just the balance tests and export standard equipment, use `./gradlew runServer -PgameTests -PexportBalance`.
-This selects `minefantasy2:BalanceTest` and writes six CSVs under `build/balance` on success. Normal test runs skip the export.
+This selects `minefantasy2:BalanceTest` and publishes all six CSVs together in a new `build/balance/run-<uuid>`
+directory on success. Gradle prints the directory path. Failed runs may leave a `.pending-*` directory.
+Normal test runs skip the export.
 All use semicolons and decimal commas. Each row of `standard.csv` pairs a new weapon with a full suit of the same metal.
 Attack is the attribute bonus. Absorption is the sum of Forge armour fractions for a hit of 20, while the magic
 multiplier is the fraction remaining after elemental resistance. Compare runs with the same mods and settings.
