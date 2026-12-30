@@ -110,12 +110,12 @@ public class GuiKnowledge extends GuiScreen {
     private static final int LINK_LOCKED = 0x906A5A48;
     /** Links among entries still out of reach: faint, so the tree reads whole without giving it away. */
     private static final int LINK_DISTANT = 0x406A5A48;
-    /** Seal tints: copper for known entries, gold for those that can be learned now, wax darkening with distance. */
-    private static final int SEAL_DISCOVERED = 0xC89060;
-    private static final int SEAL_AVAILABLE = 0xE8C860;
-    private static final int SEAL_LOCKED = 0xB86A58;
-    private static final int SEAL_DIM = 0x9A5A4C;
-    private static final int SEAL_DIMMEST = 0x7C4A40;
+    /** Walnut ink, gold leaf and progressively faded ink for distant entries. */
+    private static final int SEAL_DISCOVERED = 0x482B16;
+    private static final int SEAL_AVAILABLE = 0xB4770E;
+    private static final int SEAL_LOCKED = 0x907B60;
+    private static final int SEAL_DIM = 0xA49376;
+    private static final int SEAL_DIMMEST = 0xB3A58A;
     private static final int GLOW = 0xF0D070;
     /** Rings around seals in their own shape: warm gold for the pinned entry, clear blue for search matches. */
     private static final int RING_PINNED = 0xE8A830;
@@ -986,17 +986,17 @@ public class GuiKnowledge extends GuiScreen {
             }
 
             tint(tint, alpha);
-            drawImage(seal, x - 2, y - 2, 26, 26);
+            frame.drawInk(seal, x - 2, y - 2, 26, this.zLevel);
             // Rings in the seal's own shape, just outside it
             ResourceLocation outline = entry.getSpecial() ? outlineSpecialTex
                     : entry.getPerk() ? outlinePerkTex : outlineTex;
             if (entry == pinned) {
                 tint(RING_PINNED, 0.95F);
-                drawImage(outline, x - 6, y - 6, 34, 34);
+                frame.drawInk(outline, x - 6, y - 6, 34, this.zLevel);
             }
             if (matches.contains(entry)) {
                 tint(RING_FOUND, 0.6F + 0.3F * MathHelper.sin(BookFrame.animationTime() / 350F));
-                drawImage(outline, x - 6, y - 6, 34, 34);
+                frame.drawInk(outline, x - 6, y - 6, 34, this.zLevel);
             }
             float flash = childFlash(entry, now);
             if (flash > 0) {
@@ -1004,13 +1004,13 @@ public class GuiKnowledge extends GuiScreen {
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE);
                 tint(GLOW, flash);
                 drawImage(glowTex, x - 9, y - 9, 40, 40);
-                drawImage(seal, x - 2, y - 2, 26, 26);
+                frame.drawInk(seal, x - 2, y - 2, 26, this.zLevel);
                 GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             }
             GL11.glDisable(GL11.GL_BLEND);
 
             if (!available && !known) {
-                // A locked entry shows its item as a faded ink silhouette on the wax
+                // A locked entry shows its item as a faded ink silhouette on the parchment
                 GL11.glColor4f(0.30F, 0.20F, 0.14F, 0.85F);
                 itemRender.renderWithColor = false;
             }
@@ -1807,19 +1807,21 @@ public class GuiKnowledge extends GuiScreen {
     }
 
     /**
-     * The path of a link on the map, from the parent's centre straight down or up to the child's row, then across to
-     * the child's centre. The line, its halo and the lights that run along it all follow this one path, and it runs
-     * under the seals, which cover its ends.
+     * A link runs vertically first, then horizontally. Stop at the ink marks so neither the line nor its travelling
+     * spark crosses the transparent centre of a frame.
      */
     private static final class Link {
 
         final int parentX, parentY, childX, childY;
 
         Link(InformationBase child, InformationBase parent, int scrollX, int scrollY) {
-            this.childX = child.displayColumn * CELL - scrollX + 11;
-            this.childY = child.displayRow * CELL - scrollY + 11;
-            this.parentX = parent.displayColumn * CELL - scrollX + 11;
-            this.parentY = parent.displayRow * CELL - scrollY + 11;
+            int dx = Integer.compare(child.displayColumn, parent.displayColumn);
+            int dy = Integer.compare(child.displayRow, parent.displayRow);
+            int edge = 12;
+            parentX = parent.displayColumn * CELL - scrollX + 11 + (dy == 0 ? dx * edge : 0);
+            parentY = parent.displayRow * CELL - scrollY + 11 + dy * edge;
+            childX = child.displayColumn * CELL - scrollX + 11 - dx * edge;
+            childY = child.displayRow * CELL - scrollY + 11 - (dx == 0 ? dy * edge : 0);
         }
 
         /** Draws the path as a line of the given width, centred on it. */

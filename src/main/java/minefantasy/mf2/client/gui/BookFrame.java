@@ -149,10 +149,17 @@ final class BookFrame {
 
     /** Draws a whole texture stretched over the box, whatever its size in texels. */
     void drawImage(ResourceLocation texture, double x, double y, double w, double h, double z) {
+        drawImage(texture, x, y, w, h, z, GL11.GL_LINEAR);
+    }
+
+    void drawInk(ResourceLocation texture, int x, int y, int size, float z) {
+        drawImage(texture, x, y, size, size, z, GL11.GL_NEAREST);
+    }
+
+    private void drawImage(ResourceLocation texture, double x, double y, double w, double h, double z, int filter) {
         mc.getTextureManager().bindTexture(texture);
-        // Smooth, not blocky, when stretched or zoomed: the book's textures are drawn larger than GUI pixels
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, filter);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, filter);
         // Each texture is drawn once, not tiled: smoothing must not bleed one edge into the opposite one
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
         GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
