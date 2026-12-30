@@ -1,3 +1,5 @@
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import org.jetbrains.gradle.ext.Gradle
 import org.jetbrains.gradle.ext.RunConfigurationContainer
 
@@ -374,7 +376,10 @@ tasks.named<JavaExec>("runServer").configure {
         file("src/gameTest/resources/minefantasy2tests/native_recipe_ids.txt").absolutePath,
     )
   }
-  if (project.hasProperty("gameTests")) {
+  val exportBalance = project.hasProperty("exportBalance")
+  if (project.hasProperty("gameTests") || exportBalance) {
+    val suite =
+      if (exportBalance) "minefantasy2:BalanceTest" else project.findProperty("gameTestSelection") ?: "minefantasy2"
     // A world of their own, new for every run: Horizon-QA's void world only applies to a new save, the cells must
     // not dig into the development world, and nothing a previous run left behind may carry over
     val world = layout.projectDirectory.dir("run/horizonqa").asFile
@@ -383,7 +388,7 @@ tasks.named<JavaExec>("runServer").configure {
     jvmArgs(
       "-Dhorizonqa.mode=ci",
       // -PgameTestSelection narrows the run to some tests, for example one class: minefantasy2:PerSourceTest
-      "-Dhorizonqa.tests=" + (project.findProperty("gameTestSelection") ?: "minefantasy2"),
+      "-Dhorizonqa.tests=$suite",
       "-Dhorizonqa.reportDir=" + layout.buildDirectory.dir("horizonqa").get().asFile.absolutePath,
     )
     // A mod that fails to load stops the server before any test runs, and the run would still exit cleanly: only a
@@ -393,6 +398,22 @@ tasks.named<JavaExec>("runServer").configure {
     doLast {
       if (!result.isFile) {
         throw GradleException("The game tests did not run: no Horizon-QA report. Check the server log for a load error.")
+      }
+    }
+    if (exportBalance) {
+      val dir = layout.buildDirectory.dir("balance").get().asFile
+      val exports = listOf("standard.csv", "stamina.csv", "modes.csv", "difficulty.csv", "materials.csv", "density.csv").associate { dir.resolve("$it.tmp") to dir.resolve(it) }
+      systemProperty("minefantasy2tests.exportBalance", dir.absolutePath)
+      doFirst {
+        dir.mkdirs()
+        exports.keys.forEach { Files.deleteIfExists(it.toPath()) }
+      }
+      doLast {
+        check(exports.keys.all { it.length() > 0 }) { "Missing balance export" }
+        exports.forEach { (pending, csv) ->
+          Files.move(pending.toPath(), csv.toPath(), StandardCopyOption.REPLACE_EXISTING)
+          logger.lifecycle("Balance CSV: $csv")
+        }
       }
     }
   }
