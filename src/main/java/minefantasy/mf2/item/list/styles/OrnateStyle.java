@@ -8,6 +8,7 @@ import minefantasy.mf2.api.armour.ArmourDesign;
 import minefantasy.mf2.api.crafting.exotic.SpecialForging;
 import minefantasy.mf2.item.archery.EnumBowType;
 import minefantasy.mf2.item.archery.ItemBowMF;
+import minefantasy.mf2.item.armour.ArmourSet;
 import minefantasy.mf2.item.armour.ItemCustomArmour;
 import minefantasy.mf2.item.list.CreativeTabMF;
 import minefantasy.mf2.item.list.CustomArmourListMF;
@@ -115,121 +116,29 @@ public class OrnateStyle {
         ornate_tongs = (ItemTongs) new ItemTongs(design + "_tongs", mat, 0).setCustom(design).setCreativeTab(tab);
         ornate_spanner = (ItemSpanner) new ItemSpanner(design + "_spanner", 0, 0).setCustom(design).setCreativeTab(tab);
 
-        ornate_chain_helmet = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "chain_helmet",
-                ArmourDesign.CHAINMAIL,
-                0,
-                "chain_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_chain_chest = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "chain_chest",
-                ArmourDesign.CHAINMAIL,
-                1,
-                "chain_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_chain_legs = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "chain_legs",
-                ArmourDesign.CHAINMAIL,
-                2,
-                "chain_layer_2",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_chain_boots = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "chain_boots",
-                ArmourDesign.CHAINMAIL,
-                3,
-                "chain_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
+        ArmourSet chain = new ArmourSet(design, "chain", ArmourDesign.CHAINMAIL, ratingMod, tab);
+        ornate_chain_helmet = chain.helmet;
+        ornate_chain_chest = chain.chest;
+        ornate_chain_legs = chain.legs;
+        ornate_chain_boots = chain.boots;
 
-        ornate_scale_helmet = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "scale_helmet",
-                ArmourDesign.SCALEMAIL,
-                0,
-                "scale_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_scale_chest = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "scale_chest",
-                ArmourDesign.SCALEMAIL,
-                1,
-                "scale_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_scale_legs = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "scale_legs",
-                ArmourDesign.SCALEMAIL,
-                2,
-                "scale_layer_2",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_scale_boots = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "scale_boots",
-                ArmourDesign.SCALEMAIL,
-                3,
-                "scale_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
+        ArmourSet scale = new ArmourSet(design, "scale", ArmourDesign.SCALEMAIL, ratingMod, tab);
+        ornate_scale_helmet = scale.helmet;
+        ornate_scale_chest = scale.chest;
+        ornate_scale_legs = scale.legs;
+        ornate_scale_boots = scale.boots;
 
-        ornate_splint_helmet = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "splint_helmet",
-                ArmourDesign.SPLINTMAIL,
-                0,
-                "splint_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_splint_chest = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "splint_chest",
-                ArmourDesign.SPLINTMAIL,
-                1,
-                "splint_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_splint_legs = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "splint_legs",
-                ArmourDesign.SPLINTMAIL,
-                2,
-                "splint_layer_2",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_splint_boots = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "splint_boots",
-                ArmourDesign.SPLINTMAIL,
-                3,
-                "splint_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
+        ArmourSet splint = new ArmourSet(design, "splint", ArmourDesign.SPLINTMAIL, ratingMod, tab);
+        ornate_splint_helmet = splint.helmet;
+        ornate_splint_chest = splint.chest;
+        ornate_splint_legs = splint.legs;
+        ornate_splint_boots = splint.boots;
 
-        ornate_plate_helmet = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "plate_helmet",
-                ArmourDesign.FIELDPLATE,
-                0,
-                "plate_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_plate_chest = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "plate_chest",
-                ArmourDesign.FIELDPLATE,
-                1,
-                "plate_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_plate_legs = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "plate_legs",
-                ArmourDesign.FIELDPLATE,
-                2,
-                "plate_layer_2",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
-        ornate_plate_boots = (ItemCustomArmour) new ItemCustomArmour(
-                design,
-                "plate_boots",
-                ArmourDesign.FIELDPLATE,
-                3,
-                "plate_layer_1",
-                0).modifyRating(ratingMod).setCreativeTab(tab);
+        ArmourSet plate = new ArmourSet(design, "plate", ArmourDesign.FIELDPLATE, ratingMod, tab);
+        ornate_plate_helmet = plate.helmet;
+        ornate_plate_chest = plate.chest;
+        ornate_plate_legs = plate.legs;
+        ornate_plate_boots = plate.boots;
     }
 
     public static void loadCrafting() {

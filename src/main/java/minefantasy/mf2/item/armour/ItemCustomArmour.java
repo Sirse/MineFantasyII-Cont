@@ -75,26 +75,11 @@ public class ItemCustomArmour extends ItemArmourMF implements IGoggles, IReveale
         }
     }
 
-    public static void addSuits(List list, String material) {
-        list.add(CustomArmourListMF.standard_chain_helmet.construct(material));
-        list.add(CustomArmourListMF.standard_chain_chest.construct(material));
-        list.add(CustomArmourListMF.standard_chain_legs.construct(material));
-        list.add(CustomArmourListMF.standard_chain_boots.construct(material));
-
-        list.add(CustomArmourListMF.standard_scale_helmet.construct(material));
-        list.add(CustomArmourListMF.standard_scale_chest.construct(material));
-        list.add(CustomArmourListMF.standard_scale_legs.construct(material));
-        list.add(CustomArmourListMF.standard_scale_boots.construct(material));
-
-        list.add(CustomArmourListMF.standard_splint_helmet.construct(material));
-        list.add(CustomArmourListMF.standard_splint_chest.construct(material));
-        list.add(CustomArmourListMF.standard_splint_legs.construct(material));
-        list.add(CustomArmourListMF.standard_splint_boots.construct(material));
-
-        list.add(CustomArmourListMF.standard_plate_helmet.construct(material));
-        list.add(CustomArmourListMF.standard_plate_chest.construct(material));
-        list.add(CustomArmourListMF.standard_plate_legs.construct(material));
-        list.add(CustomArmourListMF.standard_plate_boots.construct(material));
+    public static void addSuits(List<ItemStack> list, String material) {
+        CustomArmourListMF.chain.addTo(list, material);
+        CustomArmourListMF.scale.addTo(list, material);
+        CustomArmourListMF.splint.addTo(list, material);
+        CustomArmourListMF.plate.addTo(list, material);
     }
 
     public ItemCustomArmour modifyRating(float rating) {

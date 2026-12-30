@@ -113,24 +113,10 @@ public class MonsterUpgrader {
         mob.setVillager(false);
         mob.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(1.0F);
         mob.setCurrentItemOrArmor(0, CustomToolListMF.standard_greatsword.construct(tier, "OakWood"));
-        setArmour(mob, 1, tier);
+        CustomArmourListMF.plate.equip(mob, tier);
         mob.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.2F);
         mob.getEntityData().setInteger("MF_LootDrop", lootId);
         mob.getEntityData().setBoolean(zombieArmourNBT, true);
-    }
-
-    private void setArmour(EntityLivingBase mob, int id, String tier) {
-        if (id == 1) {
-            mob.setCurrentItemOrArmor(1, CustomArmourListMF.standard_plate_boots.construct(tier));
-            mob.setCurrentItemOrArmor(2, CustomArmourListMF.standard_plate_legs.construct(tier));
-            mob.setCurrentItemOrArmor(3, CustomArmourListMF.standard_plate_chest.construct(tier));
-            mob.setCurrentItemOrArmor(4, CustomArmourListMF.standard_plate_helmet.construct(tier));
-            return;
-        }
-        mob.setCurrentItemOrArmor(1, CustomArmourListMF.standard_chain_boots.construct(tier));
-        mob.setCurrentItemOrArmor(2, CustomArmourListMF.standard_chain_legs.construct(tier));
-        mob.setCurrentItemOrArmor(3, CustomArmourListMF.standard_chain_chest.construct(tier));
-        mob.setCurrentItemOrArmor(4, CustomArmourListMF.standard_chain_helmet.construct(tier));
     }
 
     private void createZombieBrute(EntityZombie mob) {
@@ -143,7 +129,7 @@ public class MonsterUpgrader {
         }
         mob.getEntityAttribute(SharedMonsterAttributes.attackDamage).setBaseValue(1.0F);
         mob.setCurrentItemOrArmor(0, CustomToolListMF.standard_waraxe.construct(tier, "OakWood"));
-        setArmour(mob, 0, tier);
+        CustomArmourListMF.chain.equip(mob, tier);
         mob.getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(0.35F);
         mob.getEntityData().setInteger("MF_LootDrop", lootId);
         mob.getEntityData().setBoolean(zombieArmourNBT, true);
