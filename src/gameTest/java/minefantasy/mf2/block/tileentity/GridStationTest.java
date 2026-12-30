@@ -25,6 +25,8 @@ import minefantasy.mf2.block.list.BlockListMF;
 import minefantasy.mf2.gametest.Modders;
 import minefantasy.mf2.integration.minetweaker.helpers.ScriptInputs;
 import minefantasy.mf2.integration.minetweaker.helpers.TweakedIngredients;
+import minefantasy.mf2.integration.thaumcraft.MFTCData;
+import minefantasy.mf2.item.list.CustomArmourListMF;
 import minetweaker.api.item.IIngredient;
 import minetweaker.api.item.IItemStack;
 import minetweaker.api.minecraft.MineTweakerMC;
@@ -272,6 +274,60 @@ public class GridStationTest {
 
     private static ItemStack worn(int damage) {
         return new ItemStack(blade, 1, damage);
+    }
+
+    private static ItemStack helmet(String metal) {
+        ItemStack stack = CustomArmourListMF.standard_plate_helmet.construct(metal);
+        stack.setItemDamage(stack.getMaxDamage() - 10);
+        return stack;
+    }
+
+    @GameTest
+    public static void stationsRepairRevealingHelmets(GameTestHelper helper) throws Exception {
+        Stations.begin(helper);
+        try {
+            anvilRecipes(tx -> {});
+            FakePlayer smith = Modders.fresh(helper, Modders.SMITH);
+            ItemStack plain = helmet("Thaumium");
+            ItemStack infused = MFTCData.withEffect(plain, MFTCData.EFFECT_REVEALING);
+            int damage = plain.getMaxDamage() - 20 - plain.getMaxDamage() * 10 / 100;
+            assertFalse(plain.getItem().isRepairable());
+            assertFalse(hasProject(anvil(plain.copy(), plain.copy())));
+            assertFalse(hasProject(anvil(helmet("Iron"), infused.copy())));
+            assertFalse(hasProject(anvil(infused.copy(), helmet("Iron"))));
+            assertFalse(hasProject(anvil(infused.copy(), MFTCData.withEffect(plain, "unknown"))));
+
+            TileEntityAnvilMF changed = anvil(plain.copy(), infused.copy());
+            changed.getStackInSlot(1).getTagCompound().removeTag(MFTCData.TAG);
+            changed.craftItem(smith);
+            assertNull(changed.getStackInSlot(changed.getSizeInventory() - 1));
+            assertNotNull(changed.getStackInSlot(0));
+            assertNotNull(changed.getStackInSlot(1));
+
+            TileEntityAnvilMF anvil = anvil(plain.copy(), infused.copy());
+            assertTrue(hasProject(anvil));
+            anvil.craftItem(smith);
+            ItemStack repaired = anvil.getStackInSlot(anvil.getSizeInventory() - 1);
+            assertTrue(MFTCData.hasEffect(repaired, MFTCData.EFFECT_REVEALING));
+            assertEquals(damage, repaired.getItemDamage());
+            assertNull(anvil.getStackInSlot(0));
+            assertNull(anvil.getStackInSlot(1));
+            assertFalse(hasProject(anvil));
+
+            TileEntityCarpenterMF bench = place(new TileEntityCarpenterMF());
+            bench.setInventorySlotContents(0, infused.copy());
+            bench.setInventorySlotContents(1, plain.copy());
+            bench.updateCraftingData();
+            bench.craftItem(smith);
+            repaired = bench.getStackInSlot(TileEntityGridBench.OUTPUT_SLOT);
+            assertTrue(MFTCData.hasEffect(repaired, MFTCData.EFFECT_REVEALING));
+            assertEquals(damage, repaired.getItemDamage());
+            assertNull(bench.getStackInSlot(0));
+            assertNull(bench.getStackInSlot(1));
+        } finally {
+            Stations.end();
+        }
+        helper.succeed();
     }
 
     @GameTest

@@ -19,6 +19,7 @@ import minefantasy.mf2.api.recipe.CraftPlan;
 import minefantasy.mf2.api.recipe.RecipeId;
 import minefantasy.mf2.container.ContainerCarpenterMF;
 import minefantasy.mf2.item.armour.ItemArmourMF;
+import minefantasy.mf2.item.armour.ItemCustomArmour;
 
 public class TileEntityCarpenterMF extends TileEntityGridBench {
 
@@ -100,6 +101,10 @@ public class TileEntityCarpenterMF extends TileEntityGridBench {
 
     @Override
     protected boolean finish(EntityPlayer user, ItemStack result) {
+        // A repair already has its combined durability and the better piece's colour.
+        if (result.getItem() instanceof ItemCustomArmour && REPAIR.equals(project.getRecipeId())) {
+            return super.finish(user, result);
+        }
         return super.finish(user, result.getItem() instanceof ItemArmourMF ? modifyArmour(result) : result);
     }
 

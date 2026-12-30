@@ -29,7 +29,7 @@ public final class GridRepair {
         if (filled == 2 && first.getItem() == second.getItem()
                 && first.stackSize == 1
                 && second.stackSize == 1
-                && first.getItem().isRepairable()) {
+                && (first.getItem().isRepairable() || TCRepairRules.canJoinHelmets(first, second))) {
             return new ItemStack[] { first, second };
         }
         return null;

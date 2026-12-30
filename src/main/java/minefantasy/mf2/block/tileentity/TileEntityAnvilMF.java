@@ -28,6 +28,7 @@ import minefantasy.mf2.api.recipe.Diagnosis;
 import minefantasy.mf2.api.recipe.RecipeId;
 import minefantasy.mf2.api.rpg.Skill;
 import minefantasy.mf2.container.ContainerAnvilMF;
+import minefantasy.mf2.item.armour.ItemCustomArmour;
 import minefantasy.mf2.knowledge.KnowledgeListMF;
 import minefantasy.mf2.mechanics.PlayerTickHandlerMF;
 
@@ -245,14 +246,19 @@ public class TileEntityAnvilMF extends TileEntityStation
             // Payment refreshes the grid, so capture the product, its heat and the skill first.
             ItemStack product = project.getProduct();
             ItemStack output = inventory[getSizeInventory() - 1];
-            Item dragon = SpecialForging.getItemDesign(output) == null ? SpecialForging.getDragonCraft(product) : null;
+            boolean armourRepair = isArmourRepair(product);
+            Item dragon = !armourRepair && SpecialForging.getItemDesign(output) == null
+                    ? SpecialForging.getDragonCraft(product)
+                    : null;
             TileEntityForge forge = dragon == null ? null : heartedForge(lastHit);
-            ItemStack result = AnvilFinish.finish(
-                    this,
-                    product,
-                    lastHit.getCommandSenderName(),
-                    forge == null ? null : dragon,
-                    project.require(MFRecipeKeys.HOT_OUTPUT, false));
+            // Forging would replace the repaired durability with the wear of the last armour input.
+            ItemStack result = armourRepair ? product
+                    : AnvilFinish.finish(
+                            this,
+                            product,
+                            lastHit.getCommandSenderName(),
+                            forge == null ? null : dragon,
+                            project.require(MFRecipeKeys.HOT_OUTPUT, false));
             Skill skill = skillUsed;
             int xp = (int) (project.require(MFRecipeKeys.TIME, 0F) / 10F / (1.0F + getAbsoluteBalance())) + 1;
             ItemStack finished = AnvilFinish.stack(this, output, result);
@@ -343,11 +349,16 @@ public class TileEntityAnvilMF extends TileEntityStation
         return this.anvilTierRequired;
     }
 
+    private boolean isArmourRepair(ItemStack result) {
+        return result.getItem() instanceof ItemCustomArmour && project != null && REPAIR.equals(project.getRecipeId());
+    }
+
     private boolean canFitResult(ItemStack result) {
         ItemStack output = inventory[getSizeInventory() - 1];
         String design = SpecialForging.getItemDesign(output);
         if (design != null) {
-            return output.stackSize == 1 && SpecialForging.getSpecialCraft(design, result) != null;
+            return !isArmourRepair(result) && output.stackSize == 1
+                    && SpecialForging.getSpecialCraft(design, result) != null;
         }
         return AnvilFinish.stack(this, output, AnvilFinish.heat(this, result, outputHot)) != null;
     }
