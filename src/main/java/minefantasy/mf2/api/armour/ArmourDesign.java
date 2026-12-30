@@ -48,9 +48,7 @@ public class ArmourDesign {
 
     private float baseProtection;
 
-    private float cuttingModifier = 1.0F;
-    private float piercingModifier = 1.0F;
-    private float bluntModifier = 1.0F;
+    private final float[] protectiveTraits = { 1F, 1F, 1F };
 
     private float bulk;
     private String weightGroup = "medium";
@@ -78,9 +76,9 @@ public class ArmourDesign {
      * These traits only apply when armours are coded to take them
      */
     public ArmourDesign calibrateTraits(float cutting, float blunt, float pierce) {
-        cuttingModifier = cutting;
-        bluntModifier = blunt;
-        piercingModifier = pierce;
+        protectiveTraits[0] = cutting;
+        protectiveTraits[1] = blunt;
+        protectiveTraits[2] = pierce;
 
         return this;
     }
@@ -102,7 +100,11 @@ public class ArmourDesign {
     }
 
     public float[] getProtectiveTraits() {
-        return new float[] { cuttingModifier, bluntModifier, piercingModifier };
+        return protectiveTraits.clone();
+    }
+
+    public float getProtectiveTrait(int damageType) {
+        return protectiveTraits[damageType];
     }
 
     public float getBulk() {

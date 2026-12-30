@@ -24,7 +24,6 @@ import minefantasy.mf2.MineFantasyII;
 import minefantasy.mf2.api.armour.ArmourDesign;
 import minefantasy.mf2.api.armour.IElementalResistance;
 import minefantasy.mf2.api.armour.ItemArmourMFBase;
-import minefantasy.mf2.api.helpers.ArmourCalculator;
 import minefantasy.mf2.api.helpers.CustomToolHelper;
 import minefantasy.mf2.api.material.CustomMaterial;
 import minefantasy.mf2.config.ConfigClient;
@@ -304,21 +303,6 @@ public class ItemArmourMF extends ItemArmourMFBase implements IElementalResistan
     }
 
     @Override
-    public float getDRValue(EntityLivingBase user, ItemStack armour, DamageSource src) {
-        float DR = getProtectionRatio(armour) * scalePiece();
-
-        if (ArmourCalculator.advancedDamageTypes && !user.worldObj.isRemote) {
-            DR = ArmourCalculator.adjustACForDamage(
-                    src,
-                    DR,
-                    getProtectiveTrait(armour, 0),
-                    getProtectiveTrait(armour, 1),
-                    getProtectiveTrait(armour, 2));
-        }
-        return DR;
-    }
-
-    @Override
     protected float getProtectionRatio(ItemStack item) {
         CustomMaterial main = getCustomMaterial(item);
         if (main != null) {
@@ -333,30 +317,8 @@ public class ItemArmourMF extends ItemArmourMFBase implements IElementalResistan
     @Override
     public float getProtectiveTrait(ItemStack item, int dtype) {
         float value = super.getProtectiveTrait(item, dtype);
-        float cutting = 1.0F;
-        float piercing = 1.0F;
-        float blunt = 1.0F;
-
         CustomMaterial material = getCustomMaterial(item);
-        if (material != null) {
-            cutting = material.getArmourProtection(0);
-            blunt = material.getArmourProtection(1);
-            piercing = material.getArmourProtection(2);
-        }
-
-        if (dtype == 0)// Cutting
-        {
-            value *= cutting;
-        }
-        if (dtype == 2)// Piercing
-        {
-            value *= piercing;
-        }
-        if (dtype == 1)// Blunt
-        {
-            value *= blunt;
-        }
-        return value;
+        return material == null ? value : value * material.getArmourProtection(dtype);
     }
 
     public float getResistanceModifier(ItemStack item, String hazard) {

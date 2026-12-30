@@ -87,14 +87,7 @@ public class ItemArmourMFBase extends ItemArmor implements ISpecialArmor, IArmou
         float AC = getProtectionRatio(armour);
         AC = ArmourCalculator.getArmourValueMod(armour, AC);
 
-        if (ArmourCalculator.advancedDamageTypes && !player.worldObj.isRemote) {
-            AC = ArmourCalculator.adjustACForDamage(
-                    source,
-                    AC,
-                    getProtectiveTrait(armour, 0),
-                    getProtectiveTrait(armour, 1),
-                    getProtectiveTrait(armour, 2));
-        }
+        AC = adjustForDamage(player, armour, source, AC);
 
         AC *= getACModifier(player, armour, source, damage);
 
@@ -225,40 +218,30 @@ public class ItemArmourMFBase extends ItemArmor implements ISpecialArmor, IArmou
         return design.getGroup();
     }
 
+    private float adjustForDamage(EntityLivingBase user, ItemStack armour, DamageSource src, float value) {
+        if (!ArmourCalculator.advancedDamageTypes || user.worldObj.isRemote) return value;
+        return ArmourCalculator.adjustACForDamage(
+                src,
+                value,
+                getProtectiveTrait(armour, 0),
+                getProtectiveTrait(armour, 1),
+                getProtectiveTrait(armour, 2));
+    }
+
     @Override
     public float getDTValue(EntityLivingBase user, ItemStack armour, DamageSource src) {
-        float DT2 = DT;
-
-        if (ArmourCalculator.advancedDamageTypes && !user.worldObj.isRemote) {
-            DT2 = ArmourCalculator.adjustACForDamage(
-                    src,
-                    DT2,
-                    getProtectiveTrait(armour, 0),
-                    getProtectiveTrait(armour, 1),
-                    getProtectiveTrait(armour, 2));
-        }
-        return DT2;
+        return adjustForDamage(user, armour, src, DT);
     }
 
     @Override
     @SideOnly(Side.CLIENT)
     public float getDTDisplay(ItemStack armour, int damageType) {
-        return design.getProtectiveTraits()[damageType] * DT;
+        return design.getProtectiveTrait(damageType) * DT;
     }
 
     @Override
     public float getDRValue(EntityLivingBase user, ItemStack armour, DamageSource src) {
-        float DR = getProtectionRatio(armour) * scalePiece();
-
-        if (ArmourCalculator.advancedDamageTypes && !user.worldObj.isRemote) {
-            DR = ArmourCalculator.adjustACForDamage(
-                    src,
-                    DR,
-                    getProtectiveTrait(armour, 0),
-                    getProtectiveTrait(armour, 1),
-                    getProtectiveTrait(armour, 2));
-        }
-        return DR;
+        return adjustForDamage(user, armour, src, getProtectionRatio(armour) * scalePiece());
     }
 
     @Override
@@ -278,7 +261,7 @@ public class ItemArmourMFBase extends ItemArmor implements ISpecialArmor, IArmou
     }
 
     public float getProtectiveTrait(ItemStack item, int dtype) {
-        return design.getProtectiveTraits()[dtype];
+        return design.getProtectiveTrait(dtype);
     }
 
     /**
